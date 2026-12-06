@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>แผนที่สาขาใกล้คุณ</title>
+<title>สมัครงาน ร้าน Dunkin Donuts | Funky Fries | Au Bon Pain</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root {
@@ -23,44 +23,61 @@
   h2 { font-size: 1.15rem; margin: 20px 0 8px; }
   p { margin: 0 0 8px; }
   .muted { color: var(--muted); }
-  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; background: var(--card); }
+  fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 12px; background: var(--card); margin: 0 0 12px; }
   legend { padding: 0 6px; font-weight: 600; }
-  .radii { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
   .radii label { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; min-height: 44px; }
   .radii input { width: 18px; height: 18px; }
+  input[type="search"] { font: inherit; min-height: 44px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); flex: 1 1 220px; min-width: 0; }
+  label.block { display: block; font-weight: 600; margin-top: 8px; }
   button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
   button.secondary, .btn.secondary { background: transparent; color: var(--accent); }
+  button[aria-pressed="true"] { outline: 3px solid #f5a300; outline-offset: 2px; }
   :focus-visible { outline: 3px solid #f5a300; outline-offset: 2px; }
   #status { min-height: 1.6em; font-weight: 600; }
   #map { height: 55vh; min-height: 320px; border: 1px solid var(--line); border-radius: 8px; margin-top: 12px; }
+  .me-pin { background: #d6336c; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #d6336c; }
   ol#list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
   ol#list li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
   .name { font-weight: 600; }
+  .jobs { margin: 4px 0; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>
 </head>
 <body>
 <header>
   <h1>แผนที่สาขาใกล้คุณ</h1>
-  <p class="muted">เลือกรัศมี แล้วกดค้นหาตำแหน่งของฉัน ระบบจะแสดงสาขาที่อยู่ในระยะนั้น</p>
+  <p class="muted">เลือกรัศมีและตำแหน่ง ระบบจะแสดงสาขาที่เปิดรับสมัครในระยะนั้น</p>
 </header>
 
 <main>
   <fieldset>
     <legend>รัศมีที่ต้องการค้นหา</legend>
-    <div class="radii" role="radiogroup">
+    <div class="row radii" role="radiogroup">
       <label><input type="radio" name="radius" value="10" checked> 10 กม.</label>
       <label><input type="radio" name="radius" value="20"> 20 กม.</label>
       <label><input type="radio" name="radius" value="30"> 30 กม.</label>
     </div>
   </fieldset>
 
-  <p style="margin-top:12px">
-    <button id="locate" type="button">ค้นหาตำแหน่งของฉัน</button>
-  </p>
+  <fieldset>
+    <legend>ตำแหน่งที่ใช้ค้นหา</legend>
+    <div class="row">
+      <button id="locate" type="button">ใช้ตำแหน่งปัจจุบันของฉัน</button>
+      <button id="pick" type="button" class="secondary" aria-pressed="false">เลือกตำแหน่งบนแผนที่</button>
+    </div>
+    <form id="search" role="search">
+      <label class="block" for="q">หรือค้นหาสถานที่ เช่น จังหวัด เขต หรือชื่อห้าง</label>
+      <div class="row">
+        <input id="q" type="search" autocomplete="off">
+        <button type="submit">ไปที่สถานที่นี้</button>
+      </div>
+    </form>
+    <p class="muted" style="margin-top:8px">ถ้าตำแหน่งไม่ตรง ลากหมุดสีชมพูบนแผนที่เพื่อย้ายได้</p>
+  </fieldset>
 
   <p id="status" role="status" aria-live="polite"></p>
+  <p id="warn" class="muted" role="status"></p>
 
   <h2 id="list-heading" tabindex="-1">รายชื่อสาขาในรัศมี</h2>
   <ol id="list" aria-labelledby="list-heading"></ol>
@@ -73,24 +90,30 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 /* ============ ตั้งค่า ============ */
-// วางลิงก์ CSV ของ Google Sheets ที่นี่ (File > Share > Publish to web > เลือกแท็บ > CSV)
-// คอลัมน์ที่ต้องมี: ชื่อสาขา, Latitude, Longitude (ชื่อหัวคอลัมน์ไทย/อังกฤษก็ได้)
-// ถ้าเว้นว่างไว้ จะใช้ข้อมูลตัวอย่างด้านล่างทดสอบแทน
-const CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
-
-const SAMPLE_BRANCHES = [
-  { name: "สาขาตัวอย่าง 1", lat: 13.8621, lng: 100.5144 },
-  { name: "สาขาตัวอย่าง 2", lat: 13.9000, lng: 100.4800 },
-  { name: "สาขาตัวอย่าง 3", lat: 13.7563, lng: 100.5018 },
-  { name: "สาขาตัวอย่าง 4", lat: 14.0208, lng: 100.5250 },
-  { name: "สาขาตัวอย่าง 5", lat: 18.7883, lng: 98.9853 }
+const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
+// ถ้าก้อนตำแหน่งอยู่คนละแท็บ ให้วางลิงก์ CSV ของแท็บนั้นที่นี่ (ต่อท้ายด้วย &gid=เลขแท็บ)
+// ถ้าเว้นว่าง จะหาก้อนตำแหน่งจากแท็บเดียวกับสาขา โดยดูจากคอลัมน์หัวข้อ Branch
+const JOBS_CSV = "";
+const APPLY_URL = "https://forms.gle/zAfyZpCm2JQi8vdi7";
+const BRANDS = [
+  { re: /^dunkin/i, label: "🍩 Dunkin Donuts" },
+  { re: /^funky/i, label: "🍟 Funky Fries" },
+  { re: /^au\s*bon/i, label: "🥐 Au Bon Pain" }
 ];
+// ชื่อตำแหน่งที่แสดง (ดูจากหัวคอลัมน์ในชีต ลำดับสำคัญ: host ต้องมาก่อน full)
+const POSITIONS = [
+  { re: /manager/i, label: "ผู้จัดการร้าน / ผู้ช่วยผู้จัดการร้านฝึกหัด" },
+  { re: /host/i, label: "Host (เต็มเวลา)" },
+  { re: /full/i, label: "Full-time (เต็มเวลา)" },
+  { re: /part/i, label: "Part-time (ไม่เต็มเวลา)" }
+];
+const posLabel = (h) => (POSITIONS.find((p) => p.re.test(h)) || { label: h }).label;
 
 /* ============ ตัวช่วย ============ */
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const keyOf = (s) => String(s).replace(/\s+/g, " ").trim().toLowerCase();
 
-// ระยะทางแบบ Haversine (กม.)
 function haversine(lat1, lng1, lat2, lng2) {
   const R = 6371, rad = Math.PI / 180;
   const dLat = (lat2 - lat1) * rad, dLng = (lng2 - lng1) * rad;
@@ -98,7 +121,6 @@ function haversine(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 
-// อ่าน CSV (รองรับเครื่องหมายคำพูดและคอมม่าในช่อง)
 function parseCSV(text) {
   const rows = []; let row = [], cur = "", q = false;
   for (let i = 0; i < text.length; i++) {
@@ -118,34 +140,77 @@ function parseCSV(text) {
   return rows.filter((r) => r.some((x) => x.trim() !== ""));
 }
 
-function findCol(headers, patterns) {
-  return headers.findIndex((h) => patterns.some((p) => p.test(h.trim())));
+const findCol = (headers, patterns) => headers.findIndex((h) => patterns.some((p) => p.test(h.trim())));
+
+async function fetchRows(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ (" + res.status + ")");
+  const rows = parseCSV(await res.text());
+  return { head: rows.shift() || [], rows };
 }
 
-async function loadBranches() {
-  if (!CSV_URL) return SAMPLE_BRANCHES;
-  const res = await fetch(CSV_URL);
-  if (!res.ok) throw new Error("โหลดข้อมูลสาขาไม่สำเร็จ (" + res.status + ")");
-  const rows = parseCSV(await res.text());
-  const head = rows.shift() || [];
+// ก้อนสาขา: store, address, zone, Latitude, Longitude, Google Maps URL
+function parseBranches({ head, rows }) {
   const iName = findCol(head, [/^store/i, /สาขา/, /branch/i, /name/i]);
   const iAddr = findCol(head, [/address/i, /matched/i, /ที่อยู่/]);
   const iZone = findCol(head, [/^zone/i, /โซน/]);
   const iLat = findCol(head, [/^lat/i, /ละติจูด/]);
   const iLng = findCol(head, [/^(lng|lon)/i, /ลองจิจูด/]);
   const iUrl = findCol(head, [/maps?\s*url/i, /^url/i]);
-  if (iName < 0 || iLat < 0 || iLng < 0) throw new Error("ไม่พบคอลัมน์ store / Latitude / Longitude ในไฟล์ (หัวคอลัมน์ที่พบ: " + head.join(", ") + ")");
+  if (iName < 0 || iLat < 0 || iLng < 0) throw new Error("ไม่พบคอลัมน์ store / Latitude / Longitude (หัวคอลัมน์ที่พบ: " + head.join(", ") + ")");
   const get = (r, i) => (i >= 0 && r[i] ? r[i].trim() : "");
   const seen = new Set(), out = [];
   for (const r of rows) {
-    const lat = parseFloat(r[iLat]), lng = parseFloat(r[iLng]), name = get(r, iName);
+    const lat = parseFloat(r[iLat]), lng = parseFloat(r[iLng]);
+    let name = get(r, iName);
+    if (!name || /^#/.test(name)) name = get(r, iAddr);
     if (!name || isNaN(lat) || isNaN(lng)) continue;
     const key = name + "|" + lat + "|" + lng;
-    if (seen.has(key)) continue; // ตัดสาขาซ้ำ
+    if (seen.has(key)) continue;
     seen.add(key);
     out.push({ name, lat, lng, zone: get(r, iZone), addr: get(r, iAddr), mapUrl: get(r, iUrl) });
   }
   return out;
+}
+
+// ก้อนตำแหน่ง: คอลัมน์ Branch ตามด้วยคอลัมน์ตำแหน่ง (manager / host / full-time / part-time)
+// ช่องที่เป็นตัวเลข = จำนวนที่รับ (ถ้าพิมพ์เช่น mt1 จะใช้ตัวเลข 1) ช่องว่างหรือ 0 = ไม่รับ
+function parseJobs({ head, rows }) {
+  const iName = findCol(head, [/^branch$/i]);
+  if (iName < 0) return null;
+  const map = new Map();
+  for (const r of rows) {
+    const name = (r[iName] || "").trim();
+    if (!name) continue;
+    head.forEach((h, i) => {
+      const hh = h.trim();
+      if (i <= iName || !hh) return;
+      const v = (r[i] || "").trim();
+      if (!v) return;
+      const m = v.match(/\d+/);
+      const n = m ? parseInt(m[0], 10) : null;
+      if (n === 0 || (n === null && /^(-|false|no|ไม่มี)$/i.test(v))) return;
+      const k = keyOf(name);
+      if (!map.has(k)) map.set(k, { name, jobs: [] });
+      map.get(k).jobs.push({ pos: posLabel(hh), n });
+    });
+  }
+  return map;
+}
+
+const jobsHtml = (b) => b.jobs && b.jobs.length
+  ? '<div class="jobs"><strong>ตำแหน่งที่รับ</strong>' +
+    b.jobs.map((j) => "<div>" + esc(j.pos) + (j.n ? ": " + j.n + " คน" : "") + "</div>").join("") + "</div>"
+  : "";
+
+// title ตามรูปแบบเดียวกับฟอร์ม: สมัครงาน ร้าน <แบรนด์ที่รับสมัครตอนนี้> (อัปเดต <วันที่ไทยย่อ>)
+function setTitle(names) {
+  const found = BRANDS.filter((b) => names.some((n) => b.re.test(n))).map((b) => b.label);
+  if (!found.length) return;
+  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  const mon = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."][d.getUTCMonth()];
+  const yy = String((d.getUTCFullYear() + 543) % 100).padStart(2, "0");
+  document.title = "สมัครงาน ร้าน " + found.join(" | ") + " (อัปเดต " + d.getUTCDate() + " " + mon + " " + yy + ")";
 }
 
 /* ============ แผนที่ ============ */
@@ -156,13 +221,13 @@ L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
 }).addTo(map);
 
 let meMarker = null, circle = null, branchLayer = L.layerGroup().addTo(map);
-let branches = [], me = null, markersByIndex = {};
+let branches = [], me = null, markersByIndex = {}, picking = false;
 
-function currentRadius() {
-  return Number(document.querySelector('input[name="radius"]:checked').value);
-}
+const currentRadius = () => Number(document.querySelector('input[name="radius"]:checked').value);
+const applyLink = (b, cls) => '<a class="' + cls + '" target="_blank" rel="noopener" href="' + esc(APPLY_URL) +
+  '" aria-label="สมัครงานที่ ' + esc(b.name) + ' (เปิดแบบฟอร์มในแท็บใหม่)">สมัครงาน</a>';
 
-function render(focusList) {
+function render(focusList, noFit) {
   if (!me) return;
   const radius = currentRadius();
   const near = branches
@@ -170,39 +235,56 @@ function render(focusList) {
     .filter((b) => b.km <= radius)
     .sort((a, b) => a.km - b.km);
 
-  // เคลียร์ของเดิม
   branchLayer.clearLayers(); markersByIndex = {};
   if (circle) map.removeLayer(circle);
   circle = L.circle([me.lat, me.lng], { radius: radius * 1000, color: "#0b5cad", weight: 2, fillOpacity: 0.06 }).addTo(map);
 
-  // หมุดสาขา
   near.forEach((b) => {
     const m = L.marker([b.lat, b.lng], { title: b.name, alt: b.name })
-      .bindPopup("<strong>" + esc(b.name) + "</strong>" + (b.zone ? "<br>โซน: " + esc(b.zone) : "") + (b.addr ? "<br>" + esc(b.addr) : "") + "<br>ห่างประมาณ " + b.km.toFixed(1) + " กม.");
+      .bindPopup("<strong>" + esc(b.name) + "</strong>" + jobsHtml(b) + (b.addr ? "<div>" + esc(b.addr) + "</div>" : "") +
+        "<div>ห่างประมาณ " + b.km.toFixed(1) + " กม.</div>" + applyLink(b, "btn"));
     m.addTo(branchLayer);
     markersByIndex[b.i] = m;
   });
 
-  // รายการ
-  const list = $("list");
-  list.innerHTML = near.map((b) =>
-    '<li><div><span class="name">' + esc(b.name) + '</span><br><span class="muted">ห่างประมาณ ' + b.km.toFixed(1) + ' กม.' +
-    (b.zone ? ' | โซน ' + esc(b.zone) : '') + '</span>' +
+  $("list").innerHTML = near.map((b) =>
+    '<li><div><span class="name">' + esc(b.name) + '</span>' + jobsHtml(b) +
+    '<span class="muted">ห่างประมาณ ' + b.km.toFixed(1) + ' กม.' + (b.zone ? ' | โซน ' + esc(b.zone) : '') + '</span>' +
     (b.addr ? '<br><span class="muted">' + esc(b.addr) + '</span>' : '') + '</div>' +
-    '<div class="actions">' +
+    '<div class="actions">' + applyLink(b, "btn") +
     '<button type="button" class="secondary" data-show="' + b.i + '" aria-label="ดู ' + esc(b.name) + ' บนแผนที่">ดูบนแผนที่</button>' +
-    '<a class="btn secondary" target="_blank" rel="noopener" aria-label="นำทางไป ' + esc(b.name) + ' (เปิดใน Google Maps แท็บใหม่)" ' +
-    'href="' + (/^https?:\/\//.test(b.mapUrl) ? esc(b.mapUrl) : 'https://www.google.com/maps/dir/?api=1&destination=' + b.lat + ',' + b.lng) + '">นำทาง</a>' +
-    '</div></li>'
+    '<a class="btn secondary" target="_blank" rel="noopener" aria-label="นำทางไป ' + esc(b.name) + ' (เปิดใน Google Maps แท็บใหม่)" href="' +
+    (/^https?:\/\//.test(b.mapUrl) ? esc(b.mapUrl) : 'https://www.google.com/maps/dir/?api=1&destination=' + b.lat + ',' + b.lng) +
+    '">นำทาง</a></div></li>'
   ).join("");
 
+  const from = me.label ? " จาก " + me.label : "";
+  const hint = me.acc > 1000 ? " (ตำแหน่งจากเครื่องอาจคลาดเคลื่อนประมาณ " + (me.acc / 1000).toFixed(1) + " กม. ปรับตำแหน่งได้ในช่องด้านบน)" : "";
   $("status").textContent = near.length
-    ? "พบ " + near.length + " สาขาในรัศมี " + radius + " กม. (ใกล้สุด: " + near[0].name + " ห่าง " + near[0].km.toFixed(1) + " กม.)"
-    : "ไม่พบสาขาในรัศมี " + radius + " กม. ลองเลือกรัศมีที่กว้างขึ้น";
+    ? "พบ " + near.length + " สาขาในรัศมี " + radius + " กม." + from + " (ใกล้สุด: " + near[0].name + " ห่าง " + near[0].km.toFixed(1) + " กม.)" + hint
+    : "ไม่พบสาขาในรัศมี " + radius + " กม." + from + " ลองเลือกรัศมีที่กว้างขึ้น" + hint;
 
-  // ปรับมุมมองแผนที่ให้เห็นรัศมีทั้งหมด
-  map.fitBounds(circle.getBounds(), { padding: [20, 20] });
+  if (!noFit) map.fitBounds(circle.getBounds(), { padding: [20, 20] });
   if (focusList) $("list-heading").focus();
+}
+
+// ตั้งหรือย้ายตำแหน่งที่ใช้ค้นหา (จาก GPS, ช่องค้นหา, การแตะแผนที่ หรือการลากหมุด)
+function setMe(lat, lng, opts) {
+  opts = opts || {};
+  me = { lat, lng, acc: opts.acc, label: opts.label };
+  if (meMarker) meMarker.setLatLng([lat, lng]);
+  else {
+    meMarker = L.marker([lat, lng], {
+      draggable: true, title: "ตำแหน่งของคุณ (ลากเพื่อย้าย)", alt: "ตำแหน่งของคุณ",
+      icon: L.divIcon({ className: "me-pin", iconSize: [22, 22] })
+    }).addTo(map);
+    meMarker.on("dragend", () => {
+      const p = meMarker.getLatLng();
+      me = { lat: p.lat, lng: p.lng, label: "ตำแหน่งที่คุณย้ายไว้" };
+      render(false, true);
+    });
+  }
+  render(!!opts.focus);
 }
 
 /* ============ เหตุการณ์ ============ */
@@ -218,24 +300,15 @@ document.querySelectorAll('input[name="radius"]').forEach((r) =>
 );
 
 $("locate").addEventListener("click", () => {
-  if (!navigator.geolocation) {
-    $("status").textContent = "เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง";
-    return;
-  }
+  if (!navigator.geolocation) { $("status").textContent = "เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง ใช้ช่องค้นหาสถานที่แทนได้"; return; }
   $("status").textContent = "กำลังค้นหาตำแหน่งของคุณ...";
   navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      me = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-      if (meMarker) map.removeLayer(meMarker);
-      meMarker = L.circleMarker([me.lat, me.lng], { radius: 8, color: "#fff", weight: 2, fillColor: "#d6336c", fillOpacity: 1 })
-        .bindPopup("ตำแหน่งของคุณ").addTo(map);
-      render(true);
-    },
+    (pos) => setMe(pos.coords.latitude, pos.coords.longitude, { acc: pos.coords.accuracy, label: "ตำแหน่งปัจจุบัน", focus: true }),
     (err) => {
       const msg = {
-        1: "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง กรุณาอนุญาตในการตั้งค่าเบราว์เซอร์ แล้วกดค้นหาอีกครั้ง",
-        2: "ไม่สามารถระบุตำแหน่งได้ ลองเปิด GPS หรือเชื่อมต่ออินเทอร์เน็ตแล้วลองใหม่",
-        3: "ระบุตำแหน่งนานเกินไป กรุณาลองใหม่อีกครั้ง"
+        1: "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง อนุญาตในเบราว์เซอร์ หรือใช้ช่องค้นหาสถานที่แทนได้",
+        2: "ไม่สามารถระบุตำแหน่งได้ ลองเปิด GPS หรือใช้ช่องค้นหาสถานที่แทน",
+        3: "ระบุตำแหน่งนานเกินไป ลองใหม่อีกครั้ง หรือใช้ช่องค้นหาสถานที่แทน"
       };
       $("status").textContent = msg[err.code] || "เกิดข้อผิดพลาดในการระบุตำแหน่ง";
     },
@@ -243,9 +316,55 @@ $("locate").addEventListener("click", () => {
   );
 });
 
-loadBranches()
-  .then((b) => { branches = b; $("status").textContent = "โหลดข้อมูล " + b.length + " สาขาแล้ว กดค้นหาตำแหน่งของฉันได้เลย"; })
-  .catch((e) => { $("status").textContent = "เกิดข้อผิดพลาด: " + e.message; });
+function setPicking(on) {
+  picking = on;
+  $("pick").setAttribute("aria-pressed", String(on));
+  $("pick").textContent = on ? "แตะที่แผนที่เพื่อวางตำแหน่ง (กดอีกครั้งเพื่อยกเลิก)" : "เลือกตำแหน่งบนแผนที่";
+  if (on) { $("status").textContent = "แตะที่แผนที่จุดที่ต้องการ"; $("map").scrollIntoView({ behavior: "smooth", block: "center" }); }
+}
+$("pick").addEventListener("click", () => setPicking(!picking));
+map.on("click", (e) => {
+  if (!picking) return;
+  setPicking(false);
+  setMe(e.latlng.lat, e.latlng.lng, { label: "ตำแหน่งที่คุณเลือก" });
+});
+
+$("search").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("q").value.trim();
+  if (!q) { $("status").textContent = "กรุณาพิมพ์ชื่อสถานที่ก่อน"; return; }
+  $("status").textContent = "กำลังค้นหา " + q + "...";
+  try {
+    const res = await fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=th&accept-language=th&q=" + encodeURIComponent(q));
+    const data = await res.json();
+    if (!data.length) { $("status").textContent = "ไม่พบสถานที่ \"" + q + "\" ลองพิมพ์ชื่ออื่นหรือเพิ่มชื่อจังหวัด"; return; }
+    setMe(parseFloat(data[0].lat), parseFloat(data[0].lon), { label: q, focus: true });
+  } catch (err) {
+    $("status").textContent = "ค้นหาสถานที่ไม่สำเร็จ ลองใหม่อีกครั้ง หรือใช้ปุ่มเลือกตำแหน่งบนแผนที่";
+  }
+});
+
+(async () => {
+  try {
+    const b = await fetchRows(BRANCH_CSV);
+    const all = parseBranches(b);
+    const jobsMap = parseJobs(JOBS_CSV ? await fetchRows(JOBS_CSV) : b);
+    if (jobsMap) {
+      const known = new Set(all.map((x) => keyOf(x.name)));
+      all.forEach((x) => { const j = jobsMap.get(keyOf(x.name)); x.jobs = j ? j.jobs : []; });
+      branches = all.filter((x) => x.jobs.length);
+      const missing = [...jobsMap.entries()].filter(([k]) => !known.has(k)).map(([, v]) => v.name);
+      if (missing.length) $("warn").textContent = "หมายเหตุ: มี " + missing.length + " สาขาที่มีตำแหน่งเปิดรับแต่หาพิกัดไม่พบ (ชื่อไม่ตรงกับก้อนสาขา): " + missing.slice(0, 5).join(", ") + (missing.length > 5 ? " ฯลฯ" : "");
+    } else {
+      branches = all;
+      $("warn").textContent = "โหมดทดสอบ: ไม่พบก้อนตำแหน่ง (คอลัมน์ Branch) จึงแสดงทุกสาขาโดยไม่มีข้อมูลตำแหน่ง";
+    }
+    setTitle(branches.map((x) => x.name));
+    $("status").textContent = "โหลดข้อมูล " + branches.length + " สาขาที่เปิดรับสมัครแล้ว เลือกตำแหน่งแล้วเริ่มค้นหาได้เลย";
+  } catch (e) {
+    $("status").textContent = "เกิดข้อผิดพลาด: " + e.message;
+  }
+})();
 </script>
 </body>
 </html>
