@@ -32,6 +32,8 @@
   label.block { display: block; font-weight: 600; margin-top: 8px; }
   button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
   button.secondary, .btn.secondary { background: transparent; color: var(--accent); }
+  .leaflet-container a.btn { background: #0a4d94; border-color: #0a4d94; color: #ffffff; margin-top: 6px; }
+  .leaflet-container a.btn:hover { background: #083c75; }
   button[aria-pressed="true"] { outline: 3px solid #f5a300; outline-offset: 2px; }
   :focus-visible { outline: 3px solid #f5a300; outline-offset: 2px; }
   #status { min-height: 1.6em; font-weight: 600; }
@@ -48,6 +50,7 @@
 <header>
   <h1>แผนที่สาขาใกล้คุณ</h1>
   <p class="muted">เลือกรัศมีและตำแหน่ง ระบบจะแสดงสาขาที่เปิดรับสมัครในระยะนั้น</p>
+  <p id="updated" class="muted"></p>
 </header>
 
 <main>
@@ -91,9 +94,9 @@
 <script>
 /* ============ ตั้งค่า ============ */
 const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
-// ถ้าก้อนตำแหน่งอยู่คนละแท็บ ให้วางลิงก์ CSV ของแท็บนั้นที่นี่ (ต่อท้ายด้วย &gid=เลขแท็บ)
-// ถ้าเว้นว่าง จะหาก้อนตำแหน่งจากแท็บเดียวกับสาขา โดยดูจากคอลัมน์หัวข้อ Branch
-const JOBS_CSV = "";
+// ก้อนตำแหน่ง (คอลัมน์ Branch ...) อยู่ในแท็บเดียวกับสาขา
+// วันที่อัปเดตฟอร์มล่าสุดอยู่ที่ช่อง P1 รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
+const DATE_RE = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/;
 const APPLY_URL = "https://forms.gle/zAfyZpCm2JQi8vdi7";
 const BRANDS = [
   { re: /^dunkin/i, label: "🍩 Dunkin Donuts" },
@@ -184,7 +187,7 @@ function parseJobs({ head, rows }) {
     if (!name) continue;
     head.forEach((h, i) => {
       const hh = h.trim();
-      if (i <= iName || !hh) return;
+      if (i <= iName || !hh || DATE_RE.test(hh)) return;
       const v = (r[i] || "").trim();
       if (!v) return;
       const m = v.match(/\d+/);
@@ -203,11 +206,27 @@ const jobsHtml = (b) => b.jobs && b.jobs.length
     b.jobs.map((j) => "<div>" + esc(j.pos) + (j.n ? ": " + j.n + " คน" : "") + "</div>").join("") + "</div>"
   : "";
 
+const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+const thaiShort = (u) => u.d + " " + MON[u.mo - 1] + " " + String((u.y + 543) % 100).padStart(2, "0");
+
+// หาวันที่อัปเดตจากแถวหัวตาราง (ช่อง P1) ถ้าไม่เจอจะคืนค่า null
+function readUpdated(head) {
+  for (const h of head) {
+    const m = h.match(DATE_RE);
+    if (!m) continue;
+    let d = +m[1], mo = +m[2];
+    if (mo > 12 && d <= 12) [d, mo] = [mo, d];
+    if (mo < 1 || mo > 12) continue;
+    return { d, mo, y: +m[3], time: m[4] ? m[4].padStart(2, "0") + ":" + m[5] : "" };
+  }
+  return null;
+}
+
 // title ตามรูปแบบเดียวกับฟอร์ม: สมัครงาน ร้าน <แบรนด์ที่รับสมัครตอนนี้> (อัปเดต <วันที่ไทยย่อ>)
-function setTitle(names) {
+function setTitle(names, upd) {
   const found = BRANDS.filter((b) => names.some((n) => b.re.test(n))).map((b) => b.label);
   if (!found.length) return;
-  const d = new Date(Date.now() + 7 * 3600 * 1000);
+  const d = upd ? new Date(Date.UTC(upd.y, upd.mo - 1, upd.d)) : new Date(Date.now() + 7 * 3600 * 1000);
   const mon = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."][d.getUTCMonth()];
   const yy = String((d.getUTCFullYear() + 543) % 100).padStart(2, "0");
   document.title = "สมัครงาน ร้าน " + found.join(" | ") + " (อัปเดต " + d.getUTCDate() + " " + mon + " " + yy + ")";
@@ -348,7 +367,8 @@ $("search").addEventListener("submit", async (e) => {
   try {
     const b = await fetchRows(BRANCH_CSV);
     const all = parseBranches(b);
-    const jobsMap = parseJobs(JOBS_CSV ? await fetchRows(JOBS_CSV) : b);
+    const jobsMap = parseJobs(b);
+    const upd = readUpdated(b.head);
     if (jobsMap) {
       const known = new Set(all.map((x) => keyOf(x.name)));
       all.forEach((x) => { const j = jobsMap.get(keyOf(x.name)); x.jobs = j ? j.jobs : []; });
@@ -359,7 +379,8 @@ $("search").addEventListener("submit", async (e) => {
       branches = all;
       $("warn").textContent = "โหมดทดสอบ: ไม่พบก้อนตำแหน่ง (คอลัมน์ Branch) จึงแสดงทุกสาขาโดยไม่มีข้อมูลตำแหน่ง";
     }
-    setTitle(branches.map((x) => x.name));
+    setTitle(branches.map((x) => x.name), upd);
+    if (upd) $("updated").textContent = "ข้อมูลอัปเดตล่าสุด " + thaiShort(upd) + (upd.time ? " เวลา " + upd.time + " น." : "");
     $("status").textContent = "โหลดข้อมูล " + branches.length + " สาขาที่เปิดรับสมัครแล้ว เลือกตำแหน่งแล้วเริ่มค้นหาได้เลย";
   } catch (e) {
     $("status").textContent = "เกิดข้อผิดพลาด: " + e.message;
