@@ -38,6 +38,12 @@
   dialog { max-width: 520px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); padding: 16px; }
   dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   dialog h2 { margin-top: 0; }
+  #dlg-note { font-weight: 600; margin-top: 12px; }
+  #dlg-addr-wrap label { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; }
+  #dlg-addr-wrap input { width: 20px; height: 20px; margin-top: 4px; }
+  dialog { max-height: 90vh; overflow-y: auto; }
+  dialog h3 { font-size: 1rem; margin: 12px 0 4px; }
+  #dlg-qual ul { margin: 0 0 8px; padding-left: 20px; }
   button[aria-pressed="true"] { outline: 3px solid #f5a300; outline-offset: 2px; }
   :focus-visible { outline: 3px solid #f5a300; outline-offset: 2px; }
   #status { min-height: 1.6em; font-weight: 600; }
@@ -97,6 +103,7 @@
 <dialog id="apply-dlg" aria-labelledby="dlg-title">
   <h2 id="dlg-title">ก่อนไปที่ฟอร์มสมัครงาน</h2>
   <p id="dlg-target" class="name"></p>
+  <div id="dlg-qual"></div>
   <p>บันทึกเบอร์ฝ่ายบุคคลไว้ก่อนได้ เวลาฝ่ายบุคคลโทรกลับ หน้าจอจะขึ้นชื่อบริษัททันที ช่วยให้แยกออกจากมิจฉาชีพได้</p>
   <div class="row">
     <a class="btn secondary" href="hr-contact.vcf" target="_blank" rel="noopener" download>บันทึกเบอร์ฝ่ายบุคคลลงเครื่อง</a>
@@ -113,6 +120,12 @@
       <li><a href="mailto:hr.mudhound@gmail.com">hr.mudhound@gmail.com</a></li>
     </ul>
   </details>
+  <div id="dlg-addr-wrap" hidden>
+    <label><input type="checkbox" id="dlg-addr"> เติมที่อยู่ปัจจุบันของฉันในฟอร์มให้ จากตำแหน่งปัจจุบันของฉัน</label>
+    <p id="dlg-addr-status" class="muted" role="status"></p>
+    <p class="muted">ตำแหน่งของคุณจะถูกส่งไปยัง OpenStreetMap เพื่อแปลงเป็นที่อยู่ เว็บนี้ไม่เก็บไว้ ที่อยู่ที่ได้เป็นค่าโดยประมาณ ไม่มีเลขที่บ้าน ตรวจและแก้ไขในฟอร์มได้</p>
+  </div>
+  <p id="dlg-note"></p>
   <div class="row">
     <a id="dlg-go" class="btn" target="_blank" rel="noopener" href="#">ไปที่ฟอร์มสมัครงาน</a>
     <button id="dlg-close" type="button" class="secondary">ปิด</button>
@@ -124,7 +137,7 @@
 /* ============ ตั้งค่า ============ */
 const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
 // ก้อนตำแหน่ง (คอลัมน์ Branch ...) อยู่ในแท็บเดียวกับสาขา
-// วันที่อัปเดตฟอร์มล่าสุดอยู่ที่ช่อง P1 รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
+// วันที่อัปเดตฟอร์มล่าสุดอยู่ใต้หัวคอลัมน์ last update (แถว 2) รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
 const DATE_RE = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/;
 const APPLY_URL = "https://forms.gle/zAfyZpCm2JQi8vdi7"; // ใช้เมื่อสร้างลิงก์ prefill ไม่ได้
 // ลิงก์เต็มของฟอร์ม (ต่อพารามิเตอร์ prefill ได้ ลิงก์สั้น forms.gle ต่อไม่ได้) ถ้าช่อง form URL ในชีตเป็นลิงก์เต็ม จะใช้ของชีตแทน
@@ -194,7 +207,8 @@ async function fetchRows(url) {
 
 // ก้อนสาขา: store, address, zone, Latitude, Longitude, Google Maps URL
 function parseBranches({ head, rows }) {
-  const iName = findCol(head, [/^store/i, /สาขา/, /branch/i, /name/i]);
+  let iName = findCol(head, [/^store/i]);
+  if (iName < 0) iName = findCol(head, [/สาขา/, /branch/i, /name/i]);
   const iAddr = findCol(head, [/address/i, /matched/i, /ที่อยู่/]);
   const iZone = findCol(head, [/^zone/i, /โซน/]);
   const iLat = findCol(head, [/^lat/i, /ละติจูด/]);
@@ -221,9 +235,9 @@ function parseBranches({ head, rows }) {
 function parseJobs({ head, rows }) {
   const iName = findCol(head, [/^branch$/i]);
   if (iName < 0) return null;
-  // คอลัมน์ตำแหน่ง = หัวคอลัมน์ที่ต่อเนื่องจาก Branch ไปทางขวา หยุดเมื่อเจอช่องว่างหรือช่องวันที่ (P1)
+  // คอลัมน์ตำแหน่ง = หัวคอลัมน์ที่ต่อเนื่องจาก Branch ไปทางขวา หยุดเมื่อเจอช่องว่าง, last update หรือช่องวันที่
   let iEnd = iName + 1;
-  while (iEnd < head.length && head[iEnd].trim() && !DATE_RE.test(head[iEnd].trim())) iEnd++;
+  while (iEnd < head.length && head[iEnd].trim() && !/last\s*update/i.test(head[iEnd].trim()) && !DATE_RE.test(head[iEnd].trim())) iEnd++;
   const map = new Map();
   for (const r of rows) {
     const name = (r[iName] || "").trim();
@@ -257,13 +271,14 @@ function parseZone({ head, rows }) {
 // ก้อน entry_ID (หัวคอลัมน์ = ชื่อคำถาม, แถวแรกใต้หัว = entry.XXXX)
 function parseEntries({ head, rows }) {
   const r = rows[0] || [];
-  const e = { url: "", position: "", zone: {}, branch: {} };
+  const e = { url: "", position: "", address: "", zone: {}, branch: {} };
   head.forEach((h, i) => {
     const hh = h.trim(), v = (r[i] || "").trim();
     if (!hh || !v) return;
     if (/^form\s*url$/i.test(hh)) { e.url = v; return; }
     if (!/^entry\.\d+$/.test(v)) return;
     if (/เลือกประเภทงาน/.test(hh)) e.position = v;
+    else if (/ที่อยู่ปัจจุบัน/.test(hh)) e.address = v;
     else if (/เลือกโซน/.test(hh)) { const m = hh.match(/\((\d+)\)\s*$/); e.zone[m ? m[1] : "1"] = v; }
     else if (/สาขาที่รับสมัคร/.test(hh)) {
       const p = /ผู้จัดการ/.test(hh) ? "manager" : /full-time/i.test(hh) ? "full" : /part-time/i.test(hh) ? "part" : "";
@@ -274,8 +289,20 @@ function parseEntries({ head, rows }) {
   return e;
 }
 
+// คุณสมบัติผู้สมัคร: หัวคอลัมน์ (R1) ขึ้นต้นด้วย "คุณสมบัติ" ถ้ามีข้อความต่อจากคำว่า คุณสมบัติผู้สมัคร จะถือเป็นคุณสมบัติทั่วไป
+// แถวใต้หัว: แถวที่ 2 = MT, 3 = FT, 4 = PT (host ใช้ของ FT) ขึ้นบรรทัดใหม่ในเซลล์ = 1 ข้อ
+const QUAL_ROW = { manager: 0, full: 1, part: 2 };
+const qualLines = (t) => String(t || "").split(/\r?\n/).map((x) => x.replace(/^\s*[-•*·]+\s*/, "").trim()).filter(Boolean);
+function parseQual({ head, rows }) {
+  const i = findCol(head, [/^คุณสมบัติ/]);
+  if (i < 0) return null;
+  const byPos = {};
+  Object.keys(QUAL_ROW).forEach((k) => { byPos[k] = qualLines((rows[QUAL_ROW[k]] || [])[i]); });
+  return { general: qualLines(head[i].replace(/^\s*คุณสมบัติ(ผู้สมัคร)?\s*[:：]?/, "")), byPos };
+}
+
 // ลิงก์ฟอร์มพร้อมเลือกตำแหน่ง/โซน/สาขาไว้ให้ (ไม่แตะช่องความยินยอมและวันที่ว่าง)
-function formLink(b, job) {
+function formLink(b, job, addr) {
   if (!job || !job.key || !entries.position) return APPLY_URL;
   const base = /^https:\/\/docs\.google\.com\/forms\/d\/e\/[^/]+\/viewform/.test(entries.url) ? entries.url.split("?")[0] : FORM_BASE;
   const q = [[entries.position, POSITION_OPTION[job.key]]];
@@ -285,6 +312,7 @@ function formLink(b, job) {
     if (ze) q.push([ze, z === "bkk" ? zoneInfo.label : ZONE_UPC_LABEL]);
     if (be) q.push([be, b.name]);
   }
+  if (addr && entries.address) q.push([entries.address, addr]);
   return base + "?usp=pp_url&" + q.map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
 }
 
@@ -298,10 +326,12 @@ const jobsHtml = (b) => b.jobs && b.jobs.length
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const thaiShort = (u) => u.d + " " + MON[u.mo - 1] + " " + String((u.y + 543) % 100).padStart(2, "0");
 
-// หาวันที่อัปเดตจากแถวหัวตาราง (ช่อง P1) ถ้าไม่เจอจะคืนค่า null
-function readUpdated(head) {
-  for (const h of head) {
-    const m = h.match(DATE_RE);
+// หาวันที่อัปเดตจากช่องใต้หัว last update (ถ้าไม่เจอจะลองหาในแถวหัวตาราง) ถ้าไม่เจอเลยจะคืนค่า null
+function readUpdated(head, rows) {
+  const iLast = findCol(head, [/last\s*update/i]);
+  const cands = (iLast >= 0 && rows[0] ? [rows[0][iLast] || ""] : []).concat(head);
+  for (const h of cands) {
+    const m = String(h).match(DATE_RE);
     if (!m) continue;
     let d = +m[1], mo = +m[2];
     if (mo > 12 && d <= 12) [d, mo] = [mo, d];
@@ -325,14 +355,14 @@ function setTitle(names, upd) {
 const map = L.map("map").setView([13.75, 100.5], 6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
-  attribution: "&copy; ผู้ร่วมจัดทำ OpenStreetMap"
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
 
 let meMarker = null, circle = null, branchLayer = L.layerGroup().addTo(map);
 let branches = [], me = null, markersByIndex = {}, picking = false;
 
 const currentRadius = () => Number(document.querySelector('input[name="radius"]:checked').value);
-let zoneInfo = null, entries = {};
+let zoneInfo = null, entries = {}, qual = null;
 
 function render(focusList, noFit) {
   if (!me) return;
@@ -404,13 +434,43 @@ function onApplyClick(e) {
   const b = branches[+bi], job = ji === "" ? null : b.jobs[+ji];
   const url = formLink(b, job);
   $("dlg-target").textContent = (job ? job.pos + " ที่ " : "") + b.name;
+  const ql = qual ? qual.general.concat(job && job.key ? qual.byPos[job.key] || [] : []) : [];
+  $("dlg-qual").innerHTML = ql.length ? "<h3>คุณสมบัติผู้สมัคร</h3><ul>" + ql.map((x) => "<li>" + esc(x) + "</li>").join("") + "</ul>" : "";
+  lastApply = { b, job }; addrText = ""; $("dlg-addr").checked = false; $("dlg-addr-status").textContent = "";
+  $("dlg-addr-wrap").hidden = !(entries.address && url.indexOf("usp=pp_url") >= 0);
   $("dlg-go").href = url;
+  $("dlg-note").textContent = url.indexOf("usp=pp_url") >= 0
+    ? "ในฟอร์ม ระบบเลือกตำแหน่ง โซน และสาขาไว้ให้แล้ว ตรวจดูว่าถูกต้อง แล้วกด “ถัดไป” (Next) ต่อได้เลย ไม่ต้องเลือกใหม่"
+    : "ในฟอร์ม กรุณาเลือกตำแหน่ง โซน และสาขาที่ต้องการด้วยตัวเอง";
   $("dlg-hint").textContent = /android/i.test(navigator.userAgent) ? "Android: หลังดาวน์โหลด ให้แตะเปิดไฟล์จากแถบแจ้งเตือนเพื่อบันทึกรายชื่อ" : "";
   if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else window.open(url, "_blank", "noopener");
 }
 $("list").addEventListener("click", onApplyClick);
 // คลิกในป๊อปอัปของ Leaflet ไม่ลอยขึ้นไปถึง document จึงต้องผูกกับป๊อปอัปโดยตรง
 map.on("popupopen", (e) => e.popup.getElement().addEventListener("click", onApplyClick));
+// เติมที่อยู่จากตำแหน่งปัจจุบัน (Nominatim ของ OpenStreetMap: เรียกเฉพาะเมื่อผู้ใช้ติ๊กช่อง ไม่เกิน 1 ครั้งต่อวินาทีทั้งเว็บ ตามนโยบายของเขา)
+const ADDR_MAX_ACC = 1500; // เมตร ถ้าตำแหน่งจากเครื่องคลาดเกินนี้จะไม่เติมที่อยู่ให้
+let addrText = "", lastApply = null;
+function setGo() { if (lastApply) $("dlg-go").href = formLink(lastApply.b, lastApply.job, addrText); }
+function addrFail(msg) { addrText = ""; $("dlg-addr").checked = false; $("dlg-addr-status").textContent = msg; setGo(); }
+$("dlg-addr").addEventListener("change", () => {
+  const st = $("dlg-addr-status");
+  if (!$("dlg-addr").checked) { addrText = ""; st.textContent = ""; setGo(); return; }
+  if (!navigator.geolocation) { addrFail("เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง กรุณากรอกที่อยู่ในฟอร์มเอง"); return; }
+  st.textContent = "กำลังหาตำแหน่งและที่อยู่...";
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    if (pos.coords.accuracy > ADDR_MAX_ACC) { addrFail("ตำแหน่งจากเครื่องนี้คลาดเคลื่อนมาก (ประมาณ " + (pos.coords.accuracy / 1000).toFixed(1) + " กม.) จึงไม่เติมที่อยู่ให้ กรุณากรอกในฟอร์มเอง"); return; }
+    try {
+      const res = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=th&lat=" + pos.coords.latitude + "&lon=" + pos.coords.longitude);
+      if (!res.ok) throw new Error(res.status);
+      const d = await res.json();
+      addrText = String(d.display_name || "").replace(/,\s*ประเทศไทย\s*$/, "").trim();
+      if (!addrText) throw new Error("empty");
+      st.textContent = "เติมที่อยู่ให้ในฟอร์มแล้ว: " + addrText + " (โดยประมาณ กรุณาตรวจสอบและเพิ่มเลขที่บ้านในฟอร์ม)";
+      setGo();
+    } catch (e) { addrFail("หาที่อยู่ไม่สำเร็จ กรุณากรอกในฟอร์มเอง"); }
+  }, () => addrFail("ไม่ได้รับอนุญาตให้ใช้ตำแหน่งหรือระบุตำแหน่งไม่สำเร็จ กรุณากรอกที่อยู่ในฟอร์มเอง"), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+});
 $("dlg-close").addEventListener("click", () => dlg.close());
 $("dlg-go").addEventListener("click", () => dlg.close());
 
@@ -475,9 +535,10 @@ $("search").addEventListener("submit", async (e) => {
     const b = await fetchRows(BRANCH_CSV);
     const all = parseBranches(b);
     const jobsMap = parseJobs(b);
-    const upd = readUpdated(b.head);
+    const upd = readUpdated(b.head, b.rows);
     zoneInfo = parseZone(b);
     entries = parseEntries(b);
+    qual = parseQual(b);
     if (jobsMap) {
       const known = new Set(all.map((x) => keyOf(x.name)));
       all.forEach((x) => { const j = jobsMap.get(keyOf(x.name)); x.jobs = j ? j.jobs : []; });
