@@ -32,8 +32,12 @@
   label.block { display: block; font-weight: 600; margin-top: 8px; }
   button, .btn { font: inherit; min-height: 44px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; }
   button.secondary, .btn.secondary { background: transparent; color: var(--accent); }
-  .leaflet-container a.btn { background: #0a4d94; border-color: #0a4d94; color: #ffffff; margin-top: 6px; }
-  .leaflet-container a.btn:hover { background: #083c75; }
+  .leaflet-container .btn { background: #0a4d94; border-color: #0a4d94; color: #ffffff; }
+  .leaflet-container .btn:hover { background: #083c75; }
+  .jobrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin: 4px 0; }
+  dialog { max-width: 520px; width: calc(100% - 32px); border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); padding: 16px; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+  dialog h2 { margin-top: 0; }
   button[aria-pressed="true"] { outline: 3px solid #f5a300; outline-offset: 2px; }
   :focus-visible { outline: 3px solid #f5a300; outline-offset: 2px; }
   #status { min-height: 1.6em; font-weight: 600; }
@@ -90,6 +94,31 @@
   <div id="map" role="region" aria-label="แผนที่แสดงสาขาใกล้คุณ"></div>
 </main>
 
+<dialog id="apply-dlg" aria-labelledby="dlg-title">
+  <h2 id="dlg-title">ก่อนไปที่ฟอร์มสมัครงาน</h2>
+  <p id="dlg-target" class="name"></p>
+  <p>บันทึกเบอร์ฝ่ายบุคคลไว้ก่อนได้ เวลาฝ่ายบุคคลโทรกลับ หน้าจอจะขึ้นชื่อบริษัททันที ช่วยให้แยกออกจากมิจฉาชีพได้</p>
+  <div class="row">
+    <a class="btn secondary" href="hr-contact.vcf" target="_blank" rel="noopener" download>บันทึกเบอร์ฝ่ายบุคคลลงเครื่อง</a>
+  </div>
+  <p id="dlg-hint" class="muted"></p>
+  <details>
+    <summary>ดูเบอร์ติดต่อฝ่ายบุคคล</summary>
+    <ul>
+      <li><a href="tel:0979199096">097-919-9096</a></li>
+      <li><a href="tel:0979199097">097-919-9097</a></li>
+      <li><a href="tel:0979199098">097-919-9098</a></li>
+      <li><a href="tel:0818429000">081-842-9000</a></li>
+      <li><a href="tel:0854801221">085-480-1221</a></li>
+      <li><a href="mailto:hr.mudhound@gmail.com">hr.mudhound@gmail.com</a></li>
+    </ul>
+  </details>
+  <div class="row">
+    <a id="dlg-go" class="btn" target="_blank" rel="noopener" href="#">ไปที่ฟอร์มสมัครงาน</a>
+    <button id="dlg-close" type="button" class="secondary">ปิด</button>
+  </div>
+</dialog>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 /* ============ ตั้งค่า ============ */
@@ -97,7 +126,18 @@ const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4
 // ก้อนตำแหน่ง (คอลัมน์ Branch ...) อยู่ในแท็บเดียวกับสาขา
 // วันที่อัปเดตฟอร์มล่าสุดอยู่ที่ช่อง P1 รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
 const DATE_RE = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/;
-const APPLY_URL = "https://forms.gle/zAfyZpCm2JQi8vdi7";
+const APPLY_URL = "https://forms.gle/zAfyZpCm2JQi8vdi7"; // ใช้เมื่อสร้างลิงก์ prefill ไม่ได้
+// ลิงก์เต็มของฟอร์ม (ต่อพารามิเตอร์ prefill ได้ ลิงก์สั้น forms.gle ต่อไม่ได้) ถ้าช่อง form URL ในชีตเป็นลิงก์เต็ม จะใช้ของชีตแทน
+const FORM_BASE = "https://docs.google.com/forms/d/e/1FAIpQLSc2BoqyCTypNGLzYkToZFDngc8v7lYiu3Cq41R7JSVCofFiSA/viewform";
+// ข้อความตัวเลือกในฟอร์ม ต้องตรงทุกตัวอักษร
+const POSITION_OPTION = {
+  manager: "manager / manager trainy ผู้จัดการร้าน / ผู้ช่วยผู้จัดการร้านฝึกหัด",
+  full: "full-time งานประจำเต็มเวลา",
+  part: "part-time งานประจำไม่เต็มเวลา"
+};
+const ZONE_UPC_LABEL = "ต่างจังหวัด"; // ตัวเลือกโซนต่างจังหวัด (ข้อความโซนกรุงเทพฯ ใช้จากหัวคอลัมน์ Q ในชีต)
+// คำถามเลือกโซนมี 3 ข้อ: ไม่มีเลข = 1, (2) = 2, (3) = 3 จับคู่กับตำแหน่งตามนี้ ถ้าทดสอบแล้วโซนไม่ถูกเลือก ให้สลับเลขตรงนี้
+const ZONE_ENTRY_BY_POS = { manager: "1", full: "2", part: "3" };
 const BRANDS = [
   { re: /^dunkin/i, label: "🍩 Dunkin Donuts" },
   { re: /^funky/i, label: "🍟 Funky Fries" },
@@ -105,12 +145,12 @@ const BRANDS = [
 ];
 // ชื่อตำแหน่งที่แสดง (ดูจากหัวคอลัมน์ในชีต ลำดับสำคัญ: host ต้องมาก่อน full)
 const POSITIONS = [
-  { re: /manager/i, label: "ผู้จัดการร้าน / ผู้ช่วยผู้จัดการร้านฝึกหัด" },
-  { re: /host/i, label: "Host (เต็มเวลา)" },
-  { re: /full/i, label: "Full-time (เต็มเวลา)" },
-  { re: /part/i, label: "Part-time (ไม่เต็มเวลา)" }
+  { re: /manager/i, key: "manager", label: "ผู้จัดการร้าน / ผู้ช่วยผู้จัดการร้านฝึกหัด" },
+  { re: /host/i, key: "full", label: "Host (เต็มเวลา)" }, // ในฟอร์มไม่มีตัวเลือก host แยก ใช้ full-time
+  { re: /full/i, key: "full", label: "Full-time (เต็มเวลา)" },
+  { re: /part/i, key: "part", label: "Part-time (ไม่เต็มเวลา)" }
 ];
-const posLabel = (h) => (POSITIONS.find((p) => p.re.test(h)) || { label: h }).label;
+const posInfo = (h) => POSITIONS.find((p) => p.re.test(h)) || { key: "", label: h };
 
 /* ============ ตัวช่วย ============ */
 const $ = (id) => document.getElementById(id);
@@ -181,13 +221,16 @@ function parseBranches({ head, rows }) {
 function parseJobs({ head, rows }) {
   const iName = findCol(head, [/^branch$/i]);
   if (iName < 0) return null;
+  // คอลัมน์ตำแหน่ง = หัวคอลัมน์ที่ต่อเนื่องจาก Branch ไปทางขวา หยุดเมื่อเจอช่องว่างหรือช่องวันที่ (P1)
+  let iEnd = iName + 1;
+  while (iEnd < head.length && head[iEnd].trim() && !DATE_RE.test(head[iEnd].trim())) iEnd++;
   const map = new Map();
   for (const r of rows) {
     const name = (r[iName] || "").trim();
     if (!name) continue;
     head.forEach((h, i) => {
       const hh = h.trim();
-      if (i <= iName || !hh || DATE_RE.test(hh)) return;
+      if (i <= iName || i >= iEnd) return;
       const v = (r[i] || "").trim();
       if (!v) return;
       const m = v.match(/\d+/);
@@ -195,16 +238,62 @@ function parseJobs({ head, rows }) {
       if (n === 0 || (n === null && /^(-|false|no|ไม่มี)$/i.test(v))) return;
       const k = keyOf(name);
       if (!map.has(k)) map.set(k, { name, jobs: [] });
-      map.get(k).jobs.push({ pos: posLabel(hh), n });
+      const pi = posInfo(hh);
+      map.get(k).jobs.push({ pos: pi.label, key: pi.key, n });
     });
   }
   return map;
 }
 
+// โซนกรุงเทพฯ+ปริมณฑล: หัวคอลัมน์ (Q1) = ข้อความโซน แถวข้างล่าง = ชื่อจังหวัด จังหวัดอื่นทั้งหมดถือเป็นต่างจังหวัด
+function parseZone({ head, rows }) {
+  const i = findCol(head, [/^(?!.*สาขา).*ปริมณฑล/]);
+  if (i < 0) return null;
+  const set = new Set();
+  rows.forEach((r) => { const v = (r[i] || "").trim(); if (v) set.add(v); });
+  return set.size ? { label: head[i].trim(), set } : null;
+}
+
+// ก้อน entry_ID (หัวคอลัมน์ = ชื่อคำถาม, แถวแรกใต้หัว = entry.XXXX)
+function parseEntries({ head, rows }) {
+  const r = rows[0] || [];
+  const e = { url: "", position: "", zone: {}, branch: {} };
+  head.forEach((h, i) => {
+    const hh = h.trim(), v = (r[i] || "").trim();
+    if (!hh || !v) return;
+    if (/^form\s*url$/i.test(hh)) { e.url = v; return; }
+    if (!/^entry\.\d+$/.test(v)) return;
+    if (/เลือกประเภทงาน/.test(hh)) e.position = v;
+    else if (/เลือกโซน/.test(hh)) { const m = hh.match(/\((\d+)\)\s*$/); e.zone[m ? m[1] : "1"] = v; }
+    else if (/สาขาที่รับสมัคร/.test(hh)) {
+      const p = /ผู้จัดการ/.test(hh) ? "manager" : /full-time/i.test(hh) ? "full" : /part-time/i.test(hh) ? "part" : "";
+      const z = /ต่างจังหวัด/.test(hh) ? "upc" : /ปริมณฑล/.test(hh) ? "bkk" : "";
+      if (p && z) e.branch[p + "|" + z] = v;
+    }
+  });
+  return e;
+}
+
+// ลิงก์ฟอร์มพร้อมเลือกตำแหน่ง/โซน/สาขาไว้ให้ (ไม่แตะช่องความยินยอมและวันที่ว่าง)
+function formLink(b, job) {
+  if (!job || !job.key || !entries.position) return APPLY_URL;
+  const base = /^https:\/\/docs\.google\.com\/forms\/d\/e\/[^/]+\/viewform/.test(entries.url) ? entries.url.split("?")[0] : FORM_BASE;
+  const q = [[entries.position, POSITION_OPTION[job.key]]];
+  if (zoneInfo) {
+    const z = zoneInfo.set.has(b.zone) ? "bkk" : "upc";
+    const ze = entries.zone[ZONE_ENTRY_BY_POS[job.key]], be = entries.branch[job.key + "|" + z];
+    if (ze) q.push([ze, z === "bkk" ? zoneInfo.label : ZONE_UPC_LABEL]);
+    if (be) q.push([be, b.name]);
+  }
+  return base + "?usp=pp_url&" + q.map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
+}
+
 const jobsHtml = (b) => b.jobs && b.jobs.length
-  ? '<div class="jobs"><strong>ตำแหน่งที่รับ</strong>' +
-    b.jobs.map((j) => "<div>" + esc(j.pos) + (j.n ? ": " + j.n + " คน" : "") + "</div>").join("") + "</div>"
-  : "";
+  ? '<div class="jobs"><strong>ตำแหน่งที่รับ</strong>' + b.jobs.map((j, ji) =>
+      '<div class="jobrow"><span>' + esc(j.pos) + (j.n ? ": " + j.n + " คน" : "") + '</span>' +
+      '<button type="button" class="btn" data-apply="' + b.i + '|' + ji + '" aria-label="สมัคร ' + esc(j.pos) + ' ที่ ' + esc(b.name) + '">สมัครตำแหน่งนี้</button></div>'
+    ).join("") + "</div>"
+  : '<div class="jobs"><button type="button" class="btn" data-apply="' + b.i + '|" aria-label="สมัครงานที่ ' + esc(b.name) + '">สมัครงาน</button></div>';
 
 const MON = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const thaiShort = (u) => u.d + " " + MON[u.mo - 1] + " " + String((u.y + 543) % 100).padStart(2, "0");
@@ -243,8 +332,7 @@ let meMarker = null, circle = null, branchLayer = L.layerGroup().addTo(map);
 let branches = [], me = null, markersByIndex = {}, picking = false;
 
 const currentRadius = () => Number(document.querySelector('input[name="radius"]:checked').value);
-const applyLink = (b, cls) => '<a class="' + cls + '" target="_blank" rel="noopener" href="' + esc(APPLY_URL) +
-  '" aria-label="สมัครงานที่ ' + esc(b.name) + ' (เปิดแบบฟอร์มในแท็บใหม่)">สมัครงาน</a>';
+let zoneInfo = null, entries = {};
 
 function render(focusList, noFit) {
   if (!me) return;
@@ -261,7 +349,7 @@ function render(focusList, noFit) {
   near.forEach((b) => {
     const m = L.marker([b.lat, b.lng], { title: b.name, alt: b.name })
       .bindPopup("<strong>" + esc(b.name) + "</strong>" + jobsHtml(b) + (b.addr ? "<div>" + esc(b.addr) + "</div>" : "") +
-        "<div>ห่างประมาณ " + b.km.toFixed(1) + " กม.</div>" + applyLink(b, "btn"));
+        "<div>ห่างประมาณ " + b.km.toFixed(1) + " กม.</div>");
     m.addTo(branchLayer);
     markersByIndex[b.i] = m;
   });
@@ -270,7 +358,7 @@ function render(focusList, noFit) {
     '<li><div><span class="name">' + esc(b.name) + '</span>' + jobsHtml(b) +
     '<span class="muted">ห่างประมาณ ' + b.km.toFixed(1) + ' กม.' + (b.zone ? ' | โซน ' + esc(b.zone) : '') + '</span>' +
     (b.addr ? '<br><span class="muted">' + esc(b.addr) + '</span>' : '') + '</div>' +
-    '<div class="actions">' + applyLink(b, "btn") +
+    '<div class="actions">' +
     '<button type="button" class="secondary" data-show="' + b.i + '" aria-label="ดู ' + esc(b.name) + ' บนแผนที่">ดูบนแผนที่</button>' +
     '<a class="btn secondary" target="_blank" rel="noopener" aria-label="นำทางไป ' + esc(b.name) + ' (เปิดใน Google Maps แท็บใหม่)" href="' +
     (/^https?:\/\//.test(b.mapUrl) ? esc(b.mapUrl) : 'https://www.google.com/maps/dir/?api=1&destination=' + b.lat + ',' + b.lng) +
@@ -307,6 +395,25 @@ function setMe(lat, lng, opts) {
 }
 
 /* ============ เหตุการณ์ ============ */
+// กดสมัคร -> เด้งหน้าต่างเสนอบันทึกเบอร์ HR ก่อนไปฟอร์ม
+const dlg = $("apply-dlg");
+function onApplyClick(e) {
+  const a = e.target.closest("[data-apply]");
+  if (!a) return;
+  const [bi, ji] = a.dataset.apply.split("|");
+  const b = branches[+bi], job = ji === "" ? null : b.jobs[+ji];
+  const url = formLink(b, job);
+  $("dlg-target").textContent = (job ? job.pos + " ที่ " : "") + b.name;
+  $("dlg-go").href = url;
+  $("dlg-hint").textContent = /android/i.test(navigator.userAgent) ? "Android: หลังดาวน์โหลด ให้แตะเปิดไฟล์จากแถบแจ้งเตือนเพื่อบันทึกรายชื่อ" : "";
+  if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else window.open(url, "_blank", "noopener");
+}
+$("list").addEventListener("click", onApplyClick);
+// คลิกในป๊อปอัปของ Leaflet ไม่ลอยขึ้นไปถึง document จึงต้องผูกกับป๊อปอัปโดยตรง
+map.on("popupopen", (e) => e.popup.getElement().addEventListener("click", onApplyClick));
+$("dlg-close").addEventListener("click", () => dlg.close());
+$("dlg-go").addEventListener("click", () => dlg.close());
+
 $("list").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-show]");
   if (!btn) return;
@@ -369,6 +476,8 @@ $("search").addEventListener("submit", async (e) => {
     const all = parseBranches(b);
     const jobsMap = parseJobs(b);
     const upd = readUpdated(b.head);
+    zoneInfo = parseZone(b);
+    entries = parseEntries(b);
     if (jobsMap) {
       const known = new Set(all.map((x) => keyOf(x.name)));
       all.forEach((x) => { const j = jobsMap.get(keyOf(x.name)); x.jobs = j ? j.jobs : []; });
@@ -379,6 +488,7 @@ $("search").addEventListener("submit", async (e) => {
       branches = all;
       $("warn").textContent = "โหมดทดสอบ: ไม่พบก้อนตำแหน่ง (คอลัมน์ Branch) จึงแสดงทุกสาขาโดยไม่มีข้อมูลตำแหน่ง";
     }
+    if (!entries.position || !zoneInfo) $("warn").textContent = ($("warn").textContent ? $("warn").textContent + " " : "") + "หมายเหตุ: ไม่พบข้อมูล entry_ID หรือรายชื่อจังหวัดโซนกรุงเทพฯ ในชีต ปุ่มสมัครจะเปิดฟอร์มโดยไม่เลือกตัวเลือกให้ล่วงหน้า";
     setTitle(branches.map((x) => x.name), upd);
     if (upd) $("updated").textContent = "ข้อมูลอัปเดตล่าสุด " + thaiShort(upd) + (upd.time ? " เวลา " + upd.time + " น." : "");
     $("status").textContent = "โหลดข้อมูล " + branches.length + " สาขาที่เปิดรับสมัครแล้ว เลือกตำแหน่งแล้วเริ่มค้นหาได้เลย";
