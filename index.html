@@ -39,6 +39,7 @@
   dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   dialog h2 { margin-top: 0; }
   #dlg-note { font-weight: 600; margin-top: 12px; }
+  #dbg { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; white-space: pre-wrap; }
   #iab { border: 2px solid #f5a300; border-radius: 8px; padding: 8px 12px; background: var(--card); margin: 0 0 12px; }
   #dlg-addr-wrap label { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; }
   #dlg-addr-wrap input { width: 20px; height: 20px; margin-top: 4px; }
@@ -101,6 +102,7 @@
 
   <p id="status" role="status" aria-live="polite"></p>
   <p id="warn" class="muted" role="status"></p>
+  <pre id="dbg" hidden role="status"></pre>
 
   <h2 id="list-heading" tabindex="-1">รายชื่อสาขาในรัศมี</h2>
   <ol id="list" aria-labelledby="list-heading"></ol>
@@ -212,8 +214,9 @@ const findCol = (headers, patterns) => headers.findIndex((h) => patterns.some((p
 async function fetchRows(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ (" + res.status + ")");
-  const rows = parseCSV(await res.text());
-  return { head: rows.shift() || [], rows };
+  const text = await res.text();
+  const rows = parseCSV(text);
+  return { head: rows.shift() || [], rows, size: text.length };
 }
 
 // ก้อนสาขา: store, address, zone, Latitude, Longitude, Google Maps URL
@@ -502,6 +505,19 @@ document.querySelectorAll('input[name="radius"]').forEach((r) =>
 const IN_APP = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|\bLine\/|Instagram|MicroMessenger|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
 if (IN_APP) $("iab").hidden = false;
 
+const DEBUG = /[?&]debug=1/.test(location.search || "");
+function showDebug(b, t0, t1, t2) {
+  const res = performance.getEntriesByType("resource");
+  const leaflet = res.filter((e) => /leaflet/i.test(e.name)).map((e) => Math.round(e.duration) + " ms").join(", ") || "-";
+  $("dbg").textContent = [
+    "ตั้งแต่เปิดหน้าจนข้อมูลพร้อมใช้: " + Math.round(t2) + " ms",
+    "ดาวน์โหลดชีต (CSV): " + Math.round(t1 - t0) + " ms, ข้อความ " + Math.round(b.size / 1024) + " KB, " + b.rows.length + " แถว",
+    "ประมวลผลข้อมูลในหน้า: " + Math.round(t2 - t1) + " ms",
+    "ไลบรารีแผนที่ (Leaflet): " + leaflet,
+    "คำขอทั้งหมดที่เบราว์เซอร์รายงาน: " + res.length + " รายการ"
+  ].join("\n");
+  $("dbg").hidden = false;
+}
 const AUTO_BOUNCE = false; // true = พยายามเด้งออกจากเบราว์เซอร์ในแอปเองหนึ่งครั้งตอนเปิดหน้า (ยังไม่ผ่านการทดสอบบนเครื่องจริง จึงปิดไว้ก่อน)
 const UA = navigator.userAgent || "";
 const IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/i.test(UA) && navigator.maxTouchPoints > 1);
@@ -585,7 +601,9 @@ $("search").addEventListener("submit", async (e) => {
 
 (async () => {
   try {
+    const t0 = performance.now();
     const b = await fetchRows(BRANCH_CSV);
+    const t1 = performance.now();
     const all = parseBranches(b);
     const jobsMap = parseJobs(b);
     const upd = readUpdated(b.head, b.rows);
@@ -606,6 +624,7 @@ $("search").addEventListener("submit", async (e) => {
     setTitle(branches.map((x) => x.name), upd);
     if (upd) $("updated").textContent = "ข้อมูลอัปเดตล่าสุด " + thaiShort(upd) + (upd.time ? " เวลา " + upd.time + " น." : "");
     $("status").textContent = "โหลดข้อมูล " + branches.length + " สาขาที่เปิดรับสมัครแล้ว เลือกตำแหน่งแล้วเริ่มค้นหาได้เลย";
+    if (DEBUG) showDebug(b, t0, t1, performance.now());
   } catch (e) {
     $("status").textContent = "เกิดข้อผิดพลาด: " + e.message;
   }
