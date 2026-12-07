@@ -148,7 +148,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 /* ============ ตั้งค่า ============ */
-const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
+const BRANCH_CSV = './data.csv';
+// "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
 // ก้อนตำแหน่ง (คอลัมน์ Branch ...) อยู่ในแท็บเดียวกับสาขา
 // วันที่อัปเดตฟอร์มล่าสุดอยู่ใต้หัวคอลัมน์ last update (แถว 2) รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
 const DATE_RE = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/;
