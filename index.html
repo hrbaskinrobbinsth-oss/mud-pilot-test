@@ -39,6 +39,7 @@
   dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
   dialog h2 { margin-top: 0; }
   #dlg-note { font-weight: 600; margin-top: 12px; }
+  #iab { border: 2px solid #f5a300; border-radius: 8px; padding: 8px 12px; background: var(--card); margin: 0 0 12px; }
   #dlg-addr-wrap label { display: flex; gap: 8px; align-items: flex-start; min-height: 44px; }
   #dlg-addr-wrap input { width: 20px; height: 20px; margin-top: 4px; }
   dialog { max-height: 90vh; overflow-y: auto; }
@@ -64,6 +65,13 @@
 </header>
 
 <main>
+  <div id="iab" role="note" hidden>
+    <p><strong>คุณกำลังเปิดหน้านี้จากในแอป</strong> บางแอป (เช่น Messenger, LINE, Facebook) ไม่รองรับการขอตำแหน่งและการบันทึกเบอร์ แนะนำให้เปิดลิงก์ในเบราว์เซอร์ (Chrome หรือ Safari) หรือใช้ช่องค้นหาสถานที่ด้านล่างแทน</p>
+    <div class="row">
+      <button id="iab-copy" type="button" class="secondary">คัดลอกลิงก์เพื่อเปิดในเบราว์เซอร์</button>
+      <span id="iab-msg" class="muted" role="status"></span>
+    </div>
+  </div>
   <fieldset>
     <legend>รัศมีที่ต้องการค้นหา</legend>
     <div class="row radii" role="radiogroup">
@@ -108,7 +116,8 @@
   <div class="row">
     <a class="btn secondary" href="hr-contact.vcf" target="_blank" rel="noopener" download>บันทึกเบอร์ฝ่ายบุคคลลงเครื่อง</a>
   </div>
-  <p id="dlg-hint" class="muted"></p>
+  <p class="muted">หลังกดปุ่ม ให้เปิดไฟล์ที่ดาวน์โหลด แล้วเลือก “นำเข้า” หรือ “บันทึก” ในแอปรายชื่อ ชื่อปุ่มอาจต่างกันตามเครื่อง Android: แตะ “เปิด” ที่แถบแจ้งเตือนหลังดาวน์โหลดเสร็จ iPhone: แตะ “สร้างผู้ติดต่อใหม่”</p>
+  <p id="dlg-iab" class="muted" hidden>ถ้ากดแล้วไม่มีอะไรเกิดขึ้น แสดงว่าแอปที่เปิดอยู่ไม่รองรับการดาวน์โหลดไฟล์ ให้คัดลอกลิงก์ไปเปิดในเบราว์เซอร์ (Chrome หรือ Safari)</p>
   <details>
     <summary>ดูเบอร์ติดต่อฝ่ายบุคคล</summary>
     <ul>
@@ -442,7 +451,7 @@ function onApplyClick(e) {
   $("dlg-note").textContent = url.indexOf("usp=pp_url") >= 0
     ? "ในฟอร์ม ระบบเลือกตำแหน่ง โซน และสาขาไว้ให้แล้ว ตรวจดูว่าถูกต้อง แล้วกด “ถัดไป” (Next) ต่อได้เลย ไม่ต้องเลือกใหม่"
     : "ในฟอร์ม กรุณาเลือกตำแหน่ง โซน และสาขาที่ต้องการด้วยตัวเอง";
-  $("dlg-hint").textContent = /android/i.test(navigator.userAgent) ? "Android: หลังดาวน์โหลด ให้แตะเปิดไฟล์จากแถบแจ้งเตือนเพื่อบันทึกรายชื่อ" : "";
+  $("dlg-iab").hidden = !IN_APP;
   if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else window.open(url, "_blank", "noopener");
 }
 $("list").addEventListener("click", onApplyClick);
@@ -458,7 +467,7 @@ $("dlg-addr").addEventListener("change", () => {
   if (!$("dlg-addr").checked) { addrText = ""; st.textContent = ""; setGo(); return; }
   if (!navigator.geolocation) { addrFail("เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง กรุณากรอกที่อยู่ในฟอร์มเอง"); return; }
   st.textContent = "กำลังหาตำแหน่งและที่อยู่...";
-  navigator.geolocation.getCurrentPosition(async (pos) => {
+  getPos(async (pos) => {
     if (pos.coords.accuracy > ADDR_MAX_ACC) { addrFail("ตำแหน่งจากเครื่องนี้คลาดเคลื่อนมาก (ประมาณ " + (pos.coords.accuracy / 1000).toFixed(1) + " กม.) จึงไม่เติมที่อยู่ให้ กรุณากรอกในฟอร์มเอง"); return; }
     try {
       const res = await fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=th&lat=" + pos.coords.latitude + "&lon=" + pos.coords.longitude);
@@ -469,7 +478,9 @@ $("dlg-addr").addEventListener("change", () => {
       st.textContent = "เติมที่อยู่ให้ในฟอร์มแล้ว: " + addrText + " (โดยประมาณ กรุณาตรวจสอบและเพิ่มเลขที่บ้านในฟอร์ม)";
       setGo();
     } catch (e) { addrFail("หาที่อยู่ไม่สำเร็จ กรุณากรอกในฟอร์มเอง"); }
-  }, () => addrFail("ไม่ได้รับอนุญาตให้ใช้ตำแหน่งหรือระบุตำแหน่งไม่สำเร็จ กรุณากรอกที่อยู่ในฟอร์มเอง"), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  }, () => addrFail("ไม่ได้รับอนุญาตให้ใช้ตำแหน่งหรือระบุตำแหน่งไม่สำเร็จ กรุณากรอกที่อยู่ในฟอร์มเอง"),
+  () => { st.textContent = "ยังไม่ได้รับตำแหน่ง ถ้าเปิดจากในแอป (เช่น Messenger, LINE) อาจใช้ไม่ได้ ลองเปิดในเบราว์เซอร์ หรือกรอกที่อยู่ในฟอร์มเอง"; },
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 });
 $("dlg-close").addEventListener("click", () => dlg.close());
 $("dlg-go").addEventListener("click", () => dlg.close());
@@ -485,10 +496,25 @@ document.querySelectorAll('input[name="radius"]').forEach((r) =>
   r.addEventListener("change", () => { if (me) render(false); })
 );
 
+// เบราว์เซอร์ในแอป (Messenger, LINE, Facebook ฯลฯ) บางตัวขอตำแหน่งและดาวน์โหลดไฟล์ไม่ได้ จึงแจ้งผู้ใช้ให้ชัดว่าไม่ใช่ความผิดของผู้ใช้
+const IN_APP = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|\bLine\/|Instagram|MicroMessenger|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
+if (IN_APP) $("iab").hidden = false;
+$("iab-copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(location.href); $("iab-msg").textContent = "คัดลอกลิงก์แล้ว นำไปวางในเบราว์เซอร์ได้เลย"; }
+  catch (e) { $("iab-msg").textContent = "คัดลอกไม่สำเร็จ ลองกดเมนูของแอป (จุดสามจุด) แล้วเลือก “เปิดในเบราว์เซอร์”"; }
+});
+
+const SLOW_MSG = "ยังไม่ได้รับตำแหน่งจากเครื่อง ถ้าไม่มีหน้าต่างขออนุญาตขึ้นมา อาจเป็นเพราะเปิดจากในแอป (เช่น Messenger, LINE, Facebook) ซึ่งบางแอปไม่รองรับการขอตำแหน่ง ลองเปิดลิงก์ในเบราว์เซอร์ (Chrome หรือ Safari) หรือใช้ช่องค้นหาสถานที่ หรือปุ่มเลือกตำแหน่งบนแผนที่แทน";
+// ขอตำแหน่งพร้อมตัวจับเวลาสำรอง: บางเบราว์เซอร์ในแอปไม่เรียกทั้ง success และ error (ค้างเงียบๆ) ถ้าเลย 8 วินาทีแล้วยังเงียบจะแจ้งผู้ใช้ แต่ถ้าตำแหน่งมาทีหลังก็ยังใช้ได้
+function getPos(ok, fail, slow, opts) {
+  const t = setTimeout(slow, 8000);
+  navigator.geolocation.getCurrentPosition((p) => { clearTimeout(t); ok(p); }, (e) => { clearTimeout(t); fail(e); }, opts);
+}
+
 $("locate").addEventListener("click", () => {
   if (!navigator.geolocation) { $("status").textContent = "เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง ใช้ช่องค้นหาสถานที่แทนได้"; return; }
   $("status").textContent = "กำลังค้นหาตำแหน่งของคุณ...";
-  navigator.geolocation.getCurrentPosition(
+  getPos(
     (pos) => setMe(pos.coords.latitude, pos.coords.longitude, { acc: pos.coords.accuracy, label: "ตำแหน่งปัจจุบัน", focus: true }),
     (err) => {
       const msg = {
@@ -498,6 +524,7 @@ $("locate").addEventListener("click", () => {
       };
       $("status").textContent = msg[err.code] || "เกิดข้อผิดพลาดในการระบุตำแหน่ง";
     },
+    () => { $("status").textContent = SLOW_MSG; },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
   );
 });
