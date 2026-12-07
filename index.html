@@ -68,9 +68,11 @@
   <div id="iab" role="note" hidden>
     <p><strong>คุณกำลังเปิดหน้านี้จากในแอป</strong> บางแอป (เช่น Messenger, LINE, Facebook) ไม่รองรับการขอตำแหน่งและการบันทึกเบอร์ แนะนำให้เปิดลิงก์ในเบราว์เซอร์ (Chrome หรือ Safari) หรือใช้ช่องค้นหาสถานที่ด้านล่างแทน</p>
     <div class="row">
-      <button id="iab-copy" type="button" class="secondary">คัดลอกลิงก์เพื่อเปิดในเบราว์เซอร์</button>
+      <button id="iab-open" type="button">เปิดในเบราว์เซอร์</button>
+      <button id="iab-copy" type="button" class="secondary">คัดลอกลิงก์</button>
       <span id="iab-msg" class="muted" role="status"></span>
     </div>
+    <p id="iab-steps" class="muted" role="status"></p>
   </div>
   <fieldset>
     <legend>รัศมีที่ต้องการค้นหา</legend>
@@ -499,6 +501,30 @@ document.querySelectorAll('input[name="radius"]').forEach((r) =>
 // เบราว์เซอร์ในแอป (Messenger, LINE, Facebook ฯลฯ) บางตัวขอตำแหน่งและดาวน์โหลดไฟล์ไม่ได้ จึงแจ้งผู้ใช้ให้ชัดว่าไม่ใช่ความผิดของผู้ใช้
 const IN_APP = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|\bLine\/|Instagram|MicroMessenger|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
 if (IN_APP) $("iab").hidden = false;
+
+const AUTO_BOUNCE = false; // true = พยายามเด้งออกจากเบราว์เซอร์ในแอปเองหนึ่งครั้งตอนเปิดหน้า (ยังไม่ผ่านการทดสอบบนเครื่องจริง จึงปิดไว้ก่อน)
+const UA = navigator.userAgent || "";
+const IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/i.test(UA) && navigator.maxTouchPoints > 1);
+function showManualSteps() {
+  const app = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger/i.test(UA) ? "Facebook/Messenger" : /\bLine\//i.test(UA) ? "LINE" : /Instagram/i.test(UA) ? "Instagram" : /TikTok|Bytedance|musical_ly/i.test(UA) ? "TikTok" : "แอปนี้";
+  $("iab-steps").textContent = (IOS
+    ? "ถ้าปุ่มไม่ทำงาน ให้เปิดเอง: แตะเมนู (จุดสามจุด หรือไอคอนแชร์/เข็มทิศ) ใน " + app + " แล้วเลือก “เปิดใน Safari” หรือ “เปิดในเบราว์เซอร์”"
+    : "ถ้าปุ่มไม่ทำงาน ให้เปิดเอง: แตะเมนู (จุดสามจุด) ใน " + app + " แล้วเลือก “เปิดในเบราว์เซอร์” หรือ “Open in Chrome”") +
+    " ชื่อเมนูอาจต่างกันตามเวอร์ชัน หรือกด “คัดลอกลิงก์” แล้วไปวางในเบราว์เซอร์";
+}
+// เด้งออกจากเบราว์เซอร์ในแอป: LINE ใช้พารามิเตอร์ openExternalBrowser, Android ใช้ intent เปิด Chrome, iOS ใช้ x-safari-https
+// ถ้าไม่สำเร็จ หน้านี้จะยังเปิดค้างอยู่ จึงแสดงขั้นตอนให้ผู้ใช้ทำเอง
+function openExternal() {
+  const url = location.href, bare = url.replace(/^https?:\/\//, "");
+  if (/\bLine\//i.test(UA) && !/[?&]openExternalBrowser=1/.test(url)) location.replace(url + (url.indexOf("?") >= 0 ? "&" : "?") + "openExternalBrowser=1");
+  else if (/Android/i.test(UA)) location.href = "intent://" + bare + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+  else if (IOS) location.href = "x-safari-https://" + bare;
+  setTimeout(() => { if (document.visibilityState === "visible") showManualSteps(); }, 1500);
+}
+$("iab-open").addEventListener("click", openExternal);
+if (IN_APP && AUTO_BOUNCE) {
+  try { if (!sessionStorage.getItem("bounced")) { sessionStorage.setItem("bounced", "1"); openExternal(); } } catch (e) {}
+}
 $("iab-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(location.href); $("iab-msg").textContent = "คัดลอกลิงก์แล้ว นำไปวางในเบราว์เซอร์ได้เลย"; }
   catch (e) { $("iab-msg").textContent = "คัดลอกไม่สำเร็จ ลองกดเมนูของแอป (จุดสามจุด) แล้วเลือก “เปิดในเบราว์เซอร์”"; }
