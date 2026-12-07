@@ -4,7 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สมัครงาน ร้าน Dunkin Donuts | Funky Fries | Au Bon Pain</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<!-- 1. สั่งโหลด CSV ล่วงหน้าตั้งแต่วินาทีแรก -->
+<link rel="preload" href="./data.csv" as="fetch" crossorigin>
+
+<!-- 2. เชื่อมต่อ unpkg ล่วงหน้า และโหลด leaflet.css แบบไม่บล็อกหน้าเว็บ -->
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"></noscript>
+
 <style>
   :root {
     --bg: #f6f7f9; --fg: #1b1f24; --muted: #5b6470; --card: #ffffff;
