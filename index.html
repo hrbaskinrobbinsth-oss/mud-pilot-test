@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>สมัครงาน ร้าน Dunkin Donuts | Funky Fries | Au Bon Pain</title>
-
 <!-- 1. สั่งโหลด CSV ล่วงหน้าตั้งแต่วินาทีแรก -->
 <link rel="preload" href="./data.csv" as="fetch" crossorigin>
 
@@ -12,7 +11,6 @@
 <link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"></noscript>
-
 <style>
   :root {
     --bg: #f6f7f9; --fg: #1b1f24; --muted: #5b6470; --card: #ffffff;
@@ -126,10 +124,16 @@
   <div id="dlg-qual"></div>
   <p>บันทึกเบอร์ฝ่ายบุคคลไว้ก่อนได้ เวลาฝ่ายบุคคลโทรกลับ หน้าจอจะขึ้นชื่อบริษัททันที ช่วยให้แยกออกจากมิจฉาชีพได้</p>
   <div class="row">
-    <a class="btn secondary" href="hr-contact.vcf" target="_blank" rel="noopener" download>บันทึกเบอร์ฝ่ายบุคคลลงเครื่อง</a>
+    <a id="dlg-vcf" class="btn secondary" href="hr-contact.vcf" target="_blank" rel="noopener" download>บันทึกเบอร์ฝ่ายบุคคลลงเครื่อง</a>
   </div>
   <p class="muted">หลังกดปุ่ม ให้เปิดไฟล์ที่ดาวน์โหลด แล้วเลือก “นำเข้า” หรือ “บันทึก” ในแอปรายชื่อ ชื่อปุ่มอาจต่างกันตามเครื่อง Android: แตะ “เปิด” ที่แถบแจ้งเตือนหลังดาวน์โหลดเสร็จ iPhone: แตะ “สร้างผู้ติดต่อใหม่”</p>
-  <p id="dlg-iab" class="muted" hidden>ถ้ากดแล้วไม่มีอะไรเกิดขึ้น แสดงว่าแอปที่เปิดอยู่ไม่รองรับการดาวน์โหลดไฟล์ ให้คัดลอกลิงก์ไปเปิดในเบราว์เซอร์ (Chrome หรือ Safari)</p>
+  <div id="dlg-iab" hidden>
+    <p id="dlg-iab-text" class="muted"></p>
+    <div class="row">
+      <button id="dlg-copy" type="button" class="secondary">คัดลอกลิงก์</button>
+      <span id="dlg-copy-msg" class="muted" role="status"></span>
+    </div>
+  </div>
   <details>
     <summary>ดูเบอร์ติดต่อฝ่ายบุคคล</summary>
     <ul>
@@ -156,8 +160,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 /* ============ ตั้งค่า ============ */
-const BRANCH_CSV = './data.csv';
-// "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv";
+// const BRANCH_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vS_bEkyfc_n4EzBCtYlaOG4jknp5jxbF74GTNAi0JRe1AUPNcx9u2HoNqlPvKW_d5Eep6XC5FrR-hvW/pub?output=csv"; // ของเดิม (ดึงจาก Google ตรง) เก็บไว้สำรอง
+const BRANCH_CSV = "./data.csv";
 // ก้อนตำแหน่ง (คอลัมน์ Branch ...) อยู่ในแท็บเดียวกับสาขา
 // วันที่อัปเดตฟอร์มล่าสุดอยู่ใต้หัวคอลัมน์ last update (แถว 2) รูปแบบ วัน/เดือน/ปี ค.ศ. เวลา เช่น 3/12/2026 9:53:07
 const DATE_RE = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/;
@@ -225,7 +229,7 @@ async function fetchRows(url) {
   if (!res.ok) throw new Error("โหลดข้อมูลไม่สำเร็จ (" + res.status + ")");
   const text = await res.text();
   const rows = parseCSV(text);
-  return { head: rows.shift() || [], rows, size: text.length };
+  return { head: rows.shift() || [], rows, size: new TextEncoder().encode(text).length };
 }
 
 // ก้อนสาขา: store, address, zone, Latitude, Longitude, Google Maps URL
@@ -376,19 +380,29 @@ function setTitle(names, upd) {
 
 /* ============ แผนที่ ============ */
 const map = L.map("map").setView([13.75, 100.5], 6);
+window.addEventListener("load", () => map.invalidateSize()); // เผื่อ CSS ของแผนที่โหลดหลังสคริปต์ (โหลดแบบไม่บล็อก)
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 }).addTo(map);
 
 let meMarker = null, circle = null, branchLayer = L.layerGroup().addTo(map);
-let branches = [], me = null, markersByIndex = {}, picking = false;
+let branches = [], me = null, markersByIndex = {}, picking = false, loaded = false;
 
 const currentRadius = () => Number(document.querySelector('input[name="radius"]:checked').value);
 let zoneInfo = null, entries = {}, qual = null;
 
+function noneMsg(radius, from) {
+  if (!branches.length) return "ไม่พบข้อมูลสาขา" + from;
+  let best = null;
+  branches.forEach((b) => { const km = haversine(me.lat, me.lng, b.lat, b.lng); if (!best || km < best.km) best = { name: b.name, km }; });
+  return "ไม่พบสาขาในรัศมี " + radius + " กม." + from + " สาขาที่ใกล้ที่สุดคือ " + best.name + " ห่างประมาณ " + Math.round(best.km) + " กม." +
+    ((best.km <= 30 && radius < 30) ? " ลองเลือกรัศมีที่กว้างขึ้น" : " ลองค้นหาสถานที่อื่น หรือย้ายหมุดสีชมพูไปจุดที่ต้องการ");
+}
+
 function render(focusList, noFit) {
   if (!me) return;
+  if (!loaded) { $("status").textContent = "กำลังโหลดข้อมูลสาขา กรุณารอสักครู่ ระบบจะแสดงผลให้อัตโนมัติ"; return; }
   const radius = currentRadius();
   const near = branches
     .map((b, i) => ({ ...b, i, km: haversine(me.lat, me.lng, b.lat, b.lng) }))
@@ -422,7 +436,7 @@ function render(focusList, noFit) {
   const hint = me.acc > 1000 ? " (ตำแหน่งจากเครื่องอาจคลาดเคลื่อนประมาณ " + (me.acc / 1000).toFixed(1) + " กม. ปรับตำแหน่งได้ในช่องด้านบน)" : "";
   $("status").textContent = near.length
     ? "พบ " + near.length + " สาขาในรัศมี " + radius + " กม." + from + " (ใกล้สุด: " + near[0].name + " ห่าง " + near[0].km.toFixed(1) + " กม.)" + hint
-    : "ไม่พบสาขาในรัศมี " + radius + " กม." + from + " ลองเลือกรัศมีที่กว้างขึ้น" + hint;
+    : noneMsg(radius, from) + hint;
 
   if (!noFit) map.fitBounds(circle.getBounds(), { padding: [20, 20] });
   if (focusList) $("list-heading").focus();
@@ -465,7 +479,7 @@ function onApplyClick(e) {
   $("dlg-note").textContent = url.indexOf("usp=pp_url") >= 0
     ? "ในฟอร์ม ระบบเลือกตำแหน่ง โซน และสาขาไว้ให้แล้ว ตรวจดูว่าถูกต้อง แล้วกด “ถัดไป” (Next) ต่อได้เลย ไม่ต้องเลือกใหม่"
     : "ในฟอร์ม กรุณาเลือกตำแหน่ง โซน และสาขาที่ต้องการด้วยตัวเอง";
-  $("dlg-iab").hidden = !IN_APP;
+  $("dlg-iab").hidden = true;
   if (dlg.showModal) { if (!dlg.open) dlg.showModal(); } else window.open(url, "_blank", "noopener");
 }
 $("list").addEventListener("click", onApplyClick);
@@ -479,6 +493,7 @@ function addrFail(msg) { addrText = ""; $("dlg-addr").checked = false; $("dlg-ad
 $("dlg-addr").addEventListener("change", () => {
   const st = $("dlg-addr-status");
   if (!$("dlg-addr").checked) { addrText = ""; st.textContent = ""; setGo(); return; }
+  if (IN_APP) showDlgIab();
   if (!navigator.geolocation) { addrFail("เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง กรุณากรอกที่อยู่ในฟอร์มเอง"); return; }
   st.textContent = "กำลังหาตำแหน่งและที่อยู่...";
   getPos(async (pos) => {
@@ -497,6 +512,7 @@ $("dlg-addr").addEventListener("change", () => {
   { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
 });
 $("dlg-close").addEventListener("click", () => dlg.close());
+$("dlg-vcf").addEventListener("click", () => { if (IN_APP) showDlgIab(); });
 $("dlg-go").addEventListener("click", () => dlg.close());
 
 $("list").addEventListener("click", (e) => {
@@ -512,7 +528,7 @@ document.querySelectorAll('input[name="radius"]').forEach((r) =>
 
 // เบราว์เซอร์ในแอป (Messenger, LINE, Facebook ฯลฯ) บางตัวขอตำแหน่งและดาวน์โหลดไฟล์ไม่ได้ จึงแจ้งผู้ใช้ให้ชัดว่าไม่ใช่ความผิดของผู้ใช้
 const IN_APP = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger|\bLine\/|Instagram|MicroMessenger|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
-if (IN_APP) $("iab").hidden = false;
+// แถบเตือนในแอปจะแสดงเมื่อผู้ใช้กดฟังก์ชันที่ในแอปมักใช้ไม่ได้ (ขอตำแหน่ง, เติมที่อยู่, บันทึกเบอร์) ไม่แสดงตั้งแต่เปิดหน้า
 
 const DEBUG = /[?&]debug=1/.test(location.search || "");
 function showDebug(b, t0, t1, t2) {
@@ -520,7 +536,7 @@ function showDebug(b, t0, t1, t2) {
   const leaflet = res.filter((e) => /leaflet/i.test(e.name)).map((e) => Math.round(e.duration) + " ms").join(", ") || "-";
   $("dbg").textContent = [
     "ตั้งแต่เปิดหน้าจนข้อมูลพร้อมใช้: " + Math.round(t2) + " ms",
-    "ดาวน์โหลดชีต (CSV): " + Math.round(t1 - t0) + " ms, ข้อความ " + Math.round(b.size / 1024) + " KB, " + b.rows.length + " แถว",
+    "ดาวน์โหลดชีต (CSV): " + Math.round(t1 - t0) + " ms, ขนาด " + Math.round(b.size / 1024) + " KB, " + b.rows.length + " แถว",
     "ประมวลผลข้อมูลในหน้า: " + Math.round(t2 - t1) + " ms",
     "ไลบรารีแผนที่ (Leaflet): " + leaflet,
     "คำขอทั้งหมดที่เบราว์เซอร์รายงาน: " + res.length + " รายการ"
@@ -530,12 +546,25 @@ function showDebug(b, t0, t1, t2) {
 const AUTO_BOUNCE = false; // true = พยายามเด้งออกจากเบราว์เซอร์ในแอปเองหนึ่งครั้งตอนเปิดหน้า (ยังไม่ผ่านการทดสอบบนเครื่องจริง จึงปิดไว้ก่อน)
 const UA = navigator.userAgent || "";
 const IOS = /iPhone|iPad|iPod/i.test(UA) || (/Macintosh/i.test(UA) && navigator.maxTouchPoints > 1);
-function showManualSteps() {
+const IOSV = +((UA.match(/OS (\d+)[_.]/) || [])[1] || 0); // เวอร์ชัน iOS ที่อ่านได้จาก User-Agent (iPad ที่ขอเว็บแบบคอมพิวเตอร์จะอ่านไม่ได้ = 0)
+const IOS_LOC_HINT = " iPhone/iPad: ตรวจว่าเปิด การตั้งค่า > ความเป็นส่วนตัวและความปลอดภัย > บริการหาตำแหน่ง และตั้ง Safari Websites (เว็บไซต์ Safari) เป็น “ขณะใช้แอป” หรือ “ถามครั้งถัดไป” ชื่อเมนูอาจต่างกันตามเวอร์ชัน";
+function manualStepsText() {
   const app = /FBAN|FBAV|FB_IAB|FB4A|FBIOS|Messenger/i.test(UA) ? "Facebook/Messenger" : /\bLine\//i.test(UA) ? "LINE" : /Instagram/i.test(UA) ? "Instagram" : /TikTok|Bytedance|musical_ly/i.test(UA) ? "TikTok" : "แอปนี้";
-  $("iab-steps").textContent = (IOS
-    ? "ถ้าปุ่มไม่ทำงาน ให้เปิดเอง: แตะเมนู (จุดสามจุด หรือไอคอนแชร์/เข็มทิศ) ใน " + app + " แล้วเลือก “เปิดใน Safari” หรือ “เปิดในเบราว์เซอร์”"
-    : "ถ้าปุ่มไม่ทำงาน ให้เปิดเอง: แตะเมนู (จุดสามจุด) ใน " + app + " แล้วเลือก “เปิดในเบราว์เซอร์” หรือ “Open in Chrome”") +
-    " ชื่อเมนูอาจต่างกันตามเวอร์ชัน หรือกด “คัดลอกลิงก์” แล้วไปวางในเบราว์เซอร์";
+  return IOS
+    ? "วิธีเปิดด้วยเบราว์เซอร์เต็ม: แตะเมนู (จุดสามจุด หรือไอคอนแชร์) ใน " + app + " แล้วเลือก “Open in external browser” (เปิดในเบราว์เซอร์ภายนอก) หรือ “เปิดใน Safari” ชื่อเมนูอาจต่างกันตามเวอร์ชัน หรือกด “คัดลอกลิงก์” แล้วไปวางใน Safari"
+    : "วิธีเปิดด้วยเบราว์เซอร์เต็ม: แตะเมนู (จุดสามจุด) ใน " + app + " แล้วเลือก “เปิดในเบราว์เซอร์” หรือ “Open in Chrome” ชื่อเมนูอาจต่างกันตามเวอร์ชัน หรือกด “คัดลอกลิงก์” แล้วไปวางใน Chrome";
+}
+function showManualSteps() { $("iab-steps").textContent = manualStepsText(); }
+const IAB_NOTE = "คุณเปิดหน้านี้จากในแอป ซึ่งอาจขอตำแหน่งไม่ได้ กำลังลองขอตำแหน่ง ถ้าไม่ได้ผล ให้ดูวิธีเปิดด้วยเบราว์เซอร์ในกล่องด้านบน หรือใช้ช่องค้นหาสถานที่ หรือปุ่มเลือกตำแหน่งบนแผนที่แทน";
+// แสดงแถบเตือนเมื่อผู้ใช้กดปุ่มที่ต้องใช้ตำแหน่ง (บน iOS ปุ่มเปิดเบราว์เซอร์ให้อัตโนมัติไม่ทำงานในผลทดสอบ จึงซ่อนไว้ ใช้ขั้นตอนเปิดเองแทน ยกเว้น LINE)
+function showIabHelp() {
+  $("iab").hidden = false;
+  $("iab-open").hidden = IOS && !/\bLine\//i.test(UA);
+  showManualSteps();
+}
+function showDlgIab() {
+  $("dlg-iab-text").textContent = "ถ้ากดแล้วไม่มีอะไรเกิดขึ้น แสดงว่าแอปที่เปิดอยู่ไม่รองรับฟังก์ชันนี้ (ขอตำแหน่งหรือบันทึกเบอร์) " + manualStepsText();
+  $("dlg-iab").hidden = false;
 }
 // เด้งออกจากเบราว์เซอร์ในแอป: LINE ใช้พารามิเตอร์ openExternalBrowser, Android ใช้ intent เปิด Chrome, iOS ใช้ x-safari-https
 // ถ้าไม่สำเร็จ หน้านี้จะยังเปิดค้างอยู่ จึงแสดงขั้นตอนให้ผู้ใช้ทำเอง
@@ -543,17 +572,21 @@ function openExternal() {
   const url = location.href, bare = url.replace(/^https?:\/\//, "");
   if (/\bLine\//i.test(UA) && !/[?&]openExternalBrowser=1/.test(url)) location.replace(url + (url.indexOf("?") >= 0 ? "&" : "?") + "openExternalBrowser=1");
   else if (/Android/i.test(UA)) location.href = "intent://" + bare + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url) + ";end";
+  else if (IOS && IOSV && IOSV < 17) { showManualSteps(); return; } // x-safari-https ใช้ได้ตั้งแต่ iOS 17 (ตามแหล่งข้อมูลที่ได้มา ยังไม่ได้ยืนยัน)
   else if (IOS) location.href = "x-safari-https://" + bare;
   setTimeout(() => { if (document.visibilityState === "visible") showManualSteps(); }, 1500);
 }
 $("iab-open").addEventListener("click", openExternal);
+
 if (IN_APP && AUTO_BOUNCE) {
   try { if (!sessionStorage.getItem("bounced")) { sessionStorage.setItem("bounced", "1"); openExternal(); } } catch (e) {}
 }
-$("iab-copy").addEventListener("click", async () => {
-  try { await navigator.clipboard.writeText(location.href); $("iab-msg").textContent = "คัดลอกลิงก์แล้ว นำไปวางในเบราว์เซอร์ได้เลย"; }
-  catch (e) { $("iab-msg").textContent = "คัดลอกไม่สำเร็จ ลองกดเมนูของแอป (จุดสามจุด) แล้วเลือก “เปิดในเบราว์เซอร์”"; }
-});
+async function copyLink(msgEl) {
+  try { await navigator.clipboard.writeText(location.href); msgEl.textContent = "คัดลอกลิงก์แล้ว นำไปวางในเบราว์เซอร์ได้เลย"; }
+  catch (e) { msgEl.textContent = "คัดลอกไม่สำเร็จ ลองกดเมนูของแอป (จุดสามจุด) แล้วเลือก “เปิดในเบราว์เซอร์”"; }
+}
+$("iab-copy").addEventListener("click", () => copyLink($("iab-msg")));
+$("dlg-copy").addEventListener("click", () => copyLink($("dlg-copy-msg")));
 
 const SLOW_MSG = "ยังไม่ได้รับตำแหน่งจากเครื่อง ถ้าไม่มีหน้าต่างขออนุญาตขึ้นมา อาจเป็นเพราะเปิดจากในแอป (เช่น Messenger, LINE, Facebook) ซึ่งบางแอปไม่รองรับการขอตำแหน่ง ลองเปิดลิงก์ในเบราว์เซอร์ (Chrome หรือ Safari) หรือใช้ช่องค้นหาสถานที่ หรือปุ่มเลือกตำแหน่งบนแผนที่แทน";
 // ขอตำแหน่งพร้อมตัวจับเวลาสำรอง: บางเบราว์เซอร์ในแอปไม่เรียกทั้ง success และ error (ค้างเงียบๆ) ถ้าเลย 8 วินาทีแล้วยังเงียบจะแจ้งผู้ใช้ แต่ถ้าตำแหน่งมาทีหลังก็ยังใช้ได้
@@ -564,16 +597,17 @@ function getPos(ok, fail, slow, opts) {
 
 $("locate").addEventListener("click", () => {
   if (!navigator.geolocation) { $("status").textContent = "เบราว์เซอร์นี้ไม่รองรับการระบุตำแหน่ง ใช้ช่องค้นหาสถานที่แทนได้"; return; }
-  $("status").textContent = "กำลังค้นหาตำแหน่งของคุณ...";
+  if (IN_APP) showIabHelp();
+  $("status").textContent = IN_APP ? IAB_NOTE : "กำลังค้นหาตำแหน่งของคุณ...";
   getPos(
-    (pos) => setMe(pos.coords.latitude, pos.coords.longitude, { acc: pos.coords.accuracy, label: "ตำแหน่งปัจจุบัน", focus: true }),
+    (pos) => { $("iab").hidden = true; setMe(pos.coords.latitude, pos.coords.longitude, { acc: pos.coords.accuracy, label: "ตำแหน่งปัจจุบัน", focus: true }); },
     (err) => {
       const msg = {
         1: "ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง อนุญาตในเบราว์เซอร์ หรือใช้ช่องค้นหาสถานที่แทนได้",
         2: "ไม่สามารถระบุตำแหน่งได้ ลองเปิด GPS หรือใช้ช่องค้นหาสถานที่แทน",
         3: "ระบุตำแหน่งนานเกินไป ลองใหม่อีกครั้ง หรือใช้ช่องค้นหาสถานที่แทน"
       };
-      $("status").textContent = msg[err.code] || "เกิดข้อผิดพลาดในการระบุตำแหน่ง";
+      $("status").textContent = (msg[err.code] || "เกิดข้อผิดพลาดในการระบุตำแหน่ง") + ((err.code === 1 || err.code === 2) && IOS ? IOS_LOC_HINT : "");
     },
     () => { $("status").textContent = SLOW_MSG; },
     { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
@@ -610,6 +644,7 @@ $("search").addEventListener("submit", async (e) => {
 
 (async () => {
   try {
+    $("status").textContent = "กำลังโหลดข้อมูลสาขา...";
     const t0 = performance.now();
     const b = await fetchRows(BRANCH_CSV);
     const t1 = performance.now();
@@ -633,6 +668,8 @@ $("search").addEventListener("submit", async (e) => {
     setTitle(branches.map((x) => x.name), upd);
     if (upd) $("updated").textContent = "ข้อมูลอัปเดตล่าสุด " + thaiShort(upd) + (upd.time ? " เวลา " + upd.time + " น." : "");
     $("status").textContent = "โหลดข้อมูล " + branches.length + " สาขาที่เปิดรับสมัครแล้ว เลือกตำแหน่งแล้วเริ่มค้นหาได้เลย";
+    loaded = true;
+    if (me) render(false);
     if (DEBUG) showDebug(b, t0, t1, performance.now());
   } catch (e) {
     $("status").textContent = "เกิดข้อผิดพลาด: " + e.message;
